@@ -454,6 +454,7 @@ struct SlackBackend::Read {
     // fromCounts: a client.counts snapshot (else the roster's own numbers).
     void applyActivity(const std::vector<mapjson::Counts> &snapshot, bool fromCounts);
     void pollConversation(ConvRef c, bool foreground, Ts hint = 0);
+    void countLoadedDm(ConvRef c);
     // A message event on the presence socket: the open chat is polled now,
     // any other brings client.counts forward (its diff polls what moved,
     // within its budget). The frame itself is not applied.
@@ -2546,6 +2547,24 @@ SlackBackend::Read::mapPage(ConvRef c, const json::Value &arr, bool topLevel) {
     return page;
 }
 
+// A DM's head page loaded while it isn't the open chat (the DM list's
+// previews): what is new in it won't be counted when it arrives (inject skips
+// what is held), so it is counted here. Never down: the page is only the
+// newest messages, and reading is what takes a badge away.
+void SlackBackend::Read::countLoadedDm(ConvRef c) {
+    const model::Conversation &x = s.conversation(c);
+    if (c == openConv || !x.isDirect() || !x.member || x.muted || !x.lastRead)
+        return;
+    uint32_t n = 0;
+    for (const model::Message &m : x.messages)
+        n += m.ts > x.lastRead && m.user != s.me && !m.pending;
+    if (n > x.unread || n > x.mentions)
+        s.updateConversation(c, [n](model::Conversation &y) {
+            y.unread   = std::max(y.unread, n);
+            y.mentions = std::max(y.mentions, n);
+        });
+}
+
 void SlackBackend::loadHistory(ConvRef conv, Ts before, Done done) {
     const std::string &id = convId(conv);
     if (id.empty()) {
@@ -2579,6 +2598,8 @@ void SlackBackend::loadHistory(ConvRef conv, Ts before, Done done) {
                 _read->applyHuddleRoom(conv, doc.root()["messages"]);
             const bool more = doc.root()["has_more"].boolean();
             _store.addPage(conv, std::move(page));
+            if (!before)
+                _read->countLoadedDm(conv);
             if (_store.conversation(conv).hasMoreBefore != more)
                 _store.updateConversation(conv, [more](model::Conversation &c) {
                     c.hasMoreBefore = more;

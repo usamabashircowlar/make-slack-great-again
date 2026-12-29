@@ -8043,6 +8043,30 @@ TEST("dm list: previews follow new messages; the field and Unreads narrow it") {
         CHECK(h.store.conversation(c).unread > 0 || c == h.sh->current());
 }
 
+TEST("unreads at a glance: a DM's row and the Threads entry say how many") {
+    Harness h;
+    h.sh->goToPlace(shell::Shell::RailPlace::Dms);
+    pump();
+    shell::DmList &dms  = h.sh->sidebar().dms();
+    const ConvRef  mira = h.conv("D0MIRA");
+    const auto     at   = [&](ConvRef c) {
+        const auto &all = dms.shown();
+        return size_t(std::find(all.begin(), all.end(), c) - all.begin());
+    };
+    h.store.updateConversation(mira, [](Conversation &c) { c.unread = c.mentions = 3; });
+    REQUIRE(until([&] { return dms.rowUnread(at(mira)) == 3; }));
+    h.store.markRead(mira, h.store.conversation(mira).latest);
+    REQUIRE(until([&] { return dms.rowUnread(at(mira)) == 0; }));
+#ifndef MSGA_MULTIBACKEND
+    h.store.setUnreadThreads(4);
+    pump();
+    CHECK(h.sh->sidebar().navMentions(shell::Sidebar::Nav::Threads) == 4);
+    h.store.setUnreadThreads(0);
+    pump();
+    CHECK(h.sh->sidebar().navMentions(shell::Sidebar::Nav::Threads) == 0);
+#endif
+}
+
 TEST("dm list: the time of a last message") {
     const int64_t noon = base::fromLocal(2026, 3, 18, 12, 0);
     CHECK_STR(shell::dmTime(noon - 5, noon), "now");

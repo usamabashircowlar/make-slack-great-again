@@ -119,7 +119,7 @@ ActivityPage::Row::Row(ActivityPage &page, size_t index) : _page(page), _index(i
     // place while hovered the read toggle.
     auto *side = add<View>();
     side->style().row().items(Align::Center).noShrink();
-    _badge   = side->add<Badge>(0, C::Accent, C::AccentText);
+    _badge   = side->add<Badge>(0); // red: it wants attention
     _readBtn = side->add<Button>(gfx::Icon::Check, std::string(tr("Mark as read")));
     _readBtn->setFocusable(false);
     _readBtn->onClick = [this] { _page.toggleRead(_index); };
@@ -149,9 +149,12 @@ bool ActivityPage::Row::onEvent(Event &e) {
 }
 
 void ActivityPage::Row::refreshLook() {
-    const Item &it = _page._items[_index];
-    _badge->setCount(it.unread && it.count > 1 ? it.count : 0);
-    _badge->setDot(it.unread && it.count <= 1);
+    const Item &it     = _page._items[_index];
+    // A chat or thread says how many messages are new; the rest are one thing.
+    const bool  counts = it.kind == Kind::Dm || it.kind == Kind::Thread;
+    const int   n = !it.unread ? 0 : counts ? std::max(it.count, 1) : it.count > 1 ? it.count : 0;
+    _badge->setCount(n);
+    _badge->setDot(it.unread && !n);
     _badge->setVisible(it.unread && !hovered());
     _readBtn->setIcon(it.unread ? gfx::Icon::Check : gfx::Icon::Mail);
     _readBtn->setTooltip(it.unread ? tr("Mark as read") : tr("Mark as unread"));

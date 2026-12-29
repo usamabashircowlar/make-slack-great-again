@@ -789,6 +789,30 @@ TEST("slack read: hidden, the open chat polls slowly, client.counts brings it fo
     ));
 }
 
+TEST("slack read: a DM whose new messages a history load brought first still counts them") {
+    if (!haveServer())
+        return;
+    Env e(nullptr); // no polls: the load is what brings them
+    e.addChannel("C0");
+    model::Conversation d;
+    d.id            = "D1";
+    d.kind          = model::ConvKind::Dm;
+    d.dmUser        = e.store.internUser("UMIRA");
+    d.lastRead      = model::parseTs("1700000100.000000");
+    d.latest        = d.lastRead;
+    const ConvRef c = e.store.addConversation(std::move(d));
+    script("conversations.history", R"([{"ok": true, "messages": [
+        {"type": "message", "ts": "1700000400.000000", "user": "UME", "text": "mine"},
+        {"type": "message", "ts": "1700000300.000000", "user": "UMIRA", "text": "two"},
+        {"type": "message", "ts": "1700000200.000000", "user": "UMIRA", "text": "one"},
+        {"type": "message", "ts": "1700000100.000000", "user": "UMIRA", "text": "read"}]}])");
+    REQUIRE(e.history(c, 0));
+    CHECK(e.store.conversation(c).unread == 2);
+    CHECK(e.store.conversation(c).mentions == 2);
+    e.be->markRead(c, model::parseTs("1700000400.000000"));
+    CHECK(e.store.conversation(c).unread == 0);
+}
+
 TEST("slack read: a channel read elsewhere loses its badge with the next client.counts") {
     if (!haveServer())
         return;

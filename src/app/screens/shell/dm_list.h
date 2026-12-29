@@ -46,6 +46,7 @@ public:
     ui::ScrollView                    &scroll() const { return *_scroll; }
     const std::vector<model::ConvRef> &shown() const { return _shown; }
     std::string                        rowText(size_t i) const; // tests: "name\ntime\npreview"
+    int rowUnread(size_t i) const { return i < _entries.size() ? int(_entries[i].unread) : 0; }
 
 private:
     class Row;

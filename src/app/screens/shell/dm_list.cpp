@@ -110,7 +110,15 @@ public:
             l->setHitTransparent(true);
             return l;
         };
-        auto *name = label(top, e.name, unread ? Font::BodyBold : Font::BodySemibold, strong, 1);
+        auto *name = label(
+            top,
+            e.name,
+            unread ? Font::BodyBold : Font::Body,
+            unread       ? strong
+            : e.selected ? strong
+                         : C::SidebarTextMuted,
+            1
+        );
         name->style().flex(1);
         name->style().shrink = 1;
         if (e.muted) {
