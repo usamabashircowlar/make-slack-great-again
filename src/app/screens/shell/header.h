@@ -52,9 +52,14 @@ public:
     // SEARCH HOOK: the search button (toggling the message search). Shell
     // routes it to Shell::openSearch, where the message
     // search lands; the header itself does nothing more.
-    prim::Fn<void()> onSearch;
+    prim::Fn<void()>               onSearch;
+    // A click on the conversation's name (its window rect). Not on macOS,
+    // where the name is the window's title and drags it.
+    prim::Fn<void(ui::RectF)>      onTitle;
+    // "Add people" in the member list (a channel's, where people can be added).
+    prim::Fn<void(model::ConvRef)> onAddPeople;
     // The member list: shown under `anchor` (window rect).
-    void             openMembers(ui::RectF anchor);
+    void                           openMembers(ui::RectF anchor);
 
     void layout() override;
 

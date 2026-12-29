@@ -357,8 +357,57 @@ struct SlackBackend::Write {
                     muteConfirmed(std::move(next), true);
                     return;
                 }
+                if (mapjson::channelNotifyPrefs(doc.root()["prefs"])) {
+                    std::vector<std::pair<std::string, bool>> todo;
+                    for (const auto &[id, w] : muteSending)
+                        if (w.want != (now.count(id) != 0))
+                            todo.emplace_back(id, w.want);
+                    muteNotify(std::move(todo), std::move(next));
+                    return;
+                }
                 muteSet(std::move(next));
             }
+        );
+    }
+
+    // The web client's way: each channel's own flag, so nothing else Slack
+    // holds is touched. One after the other; `next`: the list once all are in.
+    void muteNotify(std::vector<std::pair<std::string, bool>> todo, std::vector<std::string> next) {
+        if (todo.empty()) {
+            muteConfirmed(std::move(next), true);
+            return;
+        }
+        const auto [id, want] = todo.back();
+        todo.pop_back();
+        json::Writer w;
+        w.beginArray().beginObject();
+        w.key("name").value("muted");
+        w.key("value").value(want ? "true" : "false");
+        w.key("sync").value(false);
+        w.endObject().endArray();
+        b.api(
+            "users.prefs.setNotifications",
+            net::formEncode(
+                {{"channel_ids", id}, {"global", "false"}, {"sync", "false"}, {"prefs", w.str()}}
+            ),
+            [this,
+             todo = std::move(todo),
+             next = std::move(next)](const json::Document &, const std::string &err) mutable {
+                if (err.empty()) {
+                    muteNotify(std::move(todo), std::move(next));
+                    return;
+                }
+                LOG_WARN("slack", "users.prefs.setNotifications (mute): %s", err.c_str());
+                muteRefused(err);
+            }
+        );
+    }
+
+    void muteRefused(const std::string &err) {
+        muteCheck(
+            (isTransientSlackError(err) || isTransportError(err) || err == "ratelimited" ||
+             err == "cancelled") &&
+            muteRetries < kMuteRetries
         );
     }
 
@@ -382,11 +431,7 @@ struct SlackBackend::Write {
                     return;
                 }
                 LOG_WARN("slack", "users.prefs.set (mute): %s", err.c_str());
-                muteCheck(
-                    (isTransientSlackError(err) || isTransportError(err) || err == "ratelimited" ||
-                     err == "cancelled") &&
-                    muteRetries < kMuteRetries
-                );
+                muteRefused(err);
             }
         );
     }
@@ -2384,6 +2429,71 @@ void SlackBackend::loadMembers(ConvRef conv, MembersDone done) {
     _write->members(std::move(ms));
 }
 
+void SlackBackend::addMembers(ConvRef conv, std::vector<model::UserRef> users, Done done) {
+    std::string ids;
+    for (const model::UserRef u : users)
+        if (u < _store.userCount())
+            ids += (ids.empty() ? "" : ",") + _store.user(u).id;
+    if (conv >= _store.conversationCount() || ids.empty())
+        return done ? done(false, "user_not_found") : void();
+    // force: those who can be added are, whatever becomes of the rest.
+    api("conversations.invite",
+        net::formEncode({{"channel", convId(conv)}, {"users", ids}, {"force", "true"}}),
+        [this, conv, n = users.size(), done = std::move(done)](
+            const json::Document &doc, const std::string &err
+        ) {
+            if (err == "cancelled")
+                return;
+            // Each one refused, with why; "already_in_channel" is no failure.
+            std::string why;
+            size_t      refused = 0;
+            for (const json::Value e : doc.root()["errors"])
+                if (e["error"].str() != "already_in_channel") {
+                    ++refused;
+                    why = std::string(e["error"].str());
+                }
+            if (!refused && !err.empty() && err != "already_in_channel") {
+                refused = n;
+                why     = err;
+            }
+            if (refused < n) { // the header's count
+                _store.updateConversation(conv, [&](model::Conversation &c) {
+                    if (c.memberCount)
+                        c.memberCount += uint32_t(n - refused);
+                });
+                refreshAbout(conv); // …as Slack has it
+            }
+            if (!refused)
+                return done ? done(true, {}) : void();
+            LOG_WARN("slack", "conversations.invite: %s", why.c_str());
+            if (!done)
+                return;
+            const auto is = [&why](std::initializer_list<const char *> codes) {
+                return std::find(codes.begin(), codes.end(), why) != codes.end();
+            };
+            std::string text =
+                is({"cant_invite",
+                    "restricted_action",
+                    "user_is_restricted",
+                    "no_permission",
+                    "not_allowed",
+                    "ura_max_channels",
+                    "missing_permission"})
+                    ? i18n::tr("You don't have permission to add people to this channel.")
+                : is({"not_in_channel"}) ? i18n::tr("Join the channel first, then add people.")
+                : is({"is_archived"})    ? i18n::tr("The channel is archived.")
+                                         : friendlySendError(why);
+            if (refused < n)
+                text = i18n::arg(
+                    i18n::tr("%1 of %2 people couldn't be added: %3"),
+                    str::number(int64_t(refused)),
+                    str::number(int64_t(n)),
+                    text
+                );
+            done(false, withReauthHint(std::move(text), why));
+        });
+}
+
 // ── Me: presence, status, profile ──────────────────────────────────────────
 
 void SlackBackend::setPresence(bool away, Done done) {
@@ -2569,54 +2679,149 @@ void SlackBackend::addEmoji(std::string name, std::string path, Done done) {
 
 // ── Search ──────────────────────────────────────────────────────────────────
 
-void SlackBackend::search(
-    std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn
-) {
-    // The contract is newest first, hence the timestamp sort (msga took
-    // Slack's default "score" order). Scoped to one conversation: a channel
-    // narrows server-side with in:#name; a DM or group has no such modifier,
-    // so the net widens (count 100) — and the hits are filtered to the
-    // conversation either way.
-    const bool scoped = onlyIn != model::kNoConv && onlyIn < _store.conversationCount();
-    if (scoped && !_store.conversation(onlyIn).isDirect() &&
-        !_store.conversation(onlyIn).name.empty())
-        query += " in:#" + _store.conversation(onlyIn).name;
+namespace {
+
+// The query as Slack reads it: people and conversations by id, so a name
+// that changed, has spaces or is shared by two never picks the wrong one.
+std::string slackQuery(const model::Store &st, const model::Backend::SearchQuery &q) {
+    std::string out = q.text;
+    const auto  add = [&out](std::initializer_list<std::string_view> parts) {
+        if (!out.empty())
+            out += ' ';
+        out += str::concat(parts);
+    };
+    if (q.from != model::kNoUser)
+        add({"from:<@", st.user(q.from).id, ">"});
+    if (q.in != model::kNoConv && q.in < st.conversationCount()) {
+        const model::Conversation &c = st.conversation(q.in);
+        if (c.kind == model::ConvKind::Dm && c.dmUser != model::kNoUser)
+            add({"in:<@", st.user(c.dmUser).id, ">"});
+        else
+            add({"in:<#", c.id, ">"});
+    }
+    const auto date = [&](std::string_view name, int64_t day) {
+        int y = 0, m = 0, d = 0;
+        base::civilFromDays(day, &y, &m, &d);
+        const auto two = [](int n) { return (n < 10 ? "0" : "") + str::number(n); };
+        add({name, str::number(y), "-", two(m), "-", two(d)});
+    };
+    if (q.after)
+        date("after:", q.after);
+    if (q.before)
+        date("before:", q.before);
+    return out;
+}
+
+constexpr int kSearchPage  = 40;
+constexpr int kSearchPages = 100; // Slack answers no page past this one
+
+std::string searchForm(const model::Store &st, const model::Backend::SearchQuery &q) {
+    using Sort = model::Backend::SearchSort;
+    return net::formEncode(
+        {{"query", slackQuery(st, q)},
+         {"count", str::number(kSearchPage)},
+         {"page", str::number(std::max(q.page, 1))},
+         {"sort", q.sort == Sort::Relevant ? "score" : "timestamp"},
+         {"sort_dir", q.sort == Sort::Oldest ? "asc" : "desc"}}
+    );
+}
+
+// The page after q's in a "messages" / "files" answer; 0 when it is the last.
+int nextSearchPage(const json::Value &list, int page) {
+    const int64_t pages = std::min<int64_t>(list["paging"]["pages"].integer(), kSearchPages);
+    page                = std::max(page, 1);
+    return page < pages ? page + 1 : 0;
+}
+
+} // namespace
+
+void SlackBackend::searchMessages(SearchQuery q, prim::Fn<void(SearchPage)> done) {
+    std::string form = searchForm(_store, q);
     api("search.messages",
-        net::formEncode(
-            {{"query", query},
-             {"count", scoped ? "100" : "20"},
-             {"sort", "timestamp"},
-             {"sort_dir", "desc"}}
-        ),
-        [this, done = std::move(done), onlyIn](const json::Document &doc, const std::string &err) {
+        std::move(form),
+        [this, done = std::move(done), in = q.in, page = q.page](
+            const json::Document &doc, const std::string &err
+        ) {
             if (err == "cancelled")
                 return;
-            std::vector<SearchHit> hits;
-            if (!err.empty())
+            SearchPage out;
+            if (!err.empty()) {
                 LOG_WARN("slack", "search.messages: %s", err.c_str());
-            for (json::Value m : doc.root()["messages"]["matches"]) {
-                SearchHit h;
-                h.conv = _store.findConversation(m["channel"]["id"].str());
-                h.ts   = model::parseTs(m["ts"].str());
-                if (h.conv == model::kNoConv || !h.ts ||
-                    (onlyIn != model::kNoConv && h.conv != onlyIn))
+                out.error = err;
+                if (done)
+                    done(std::move(out));
+                return;
+            }
+            const json::Value list = doc.root()["messages"];
+            for (json::Value m : list["matches"]) {
+                SearchHit         h;
+                const json::Value ch = m["channel"];
+                h.conv               = _store.findConversation(ch["id"].str());
+                h.ts                 = model::parseTs(m["ts"].str());
+                // A public channel I never joined: its messages are found
+                // too, so it becomes known (not a member: no sidebar row).
+                if (h.conv == model::kNoConv && h.ts && !ch["name"].str().empty() &&
+                    !ch["is_private"].boolean() && !ch["is_im"].boolean() &&
+                    !ch["is_mpim"].boolean()) {
+                    model::Conversation c = mapjson::toConversation(ch, _store);
+                    c.member              = false;
+                    h.conv                = _store.addConversation(std::move(c));
+                }
+                if (h.conv == model::kNoConv || !h.ts || (in != model::kNoConv && h.conv != in))
                     continue; // a conversation the roster doesn't have (or not this chat)
                 // A reply names its thread in thread_ts, or only in the
                 // permalink's query ("…?thread_ts=…&cid=…").
                 h.thread = model::parseTs(m["thread_ts"].str());
                 if (!h.thread) {
                     const std::string_view link = m["permalink"].str();
-                    const size_t           q    = link.find('?');
-                    if (q != std::string_view::npos)
-                        h.thread = model::parseTs(net::queryValue(link.substr(q + 1), "thread_ts"));
+                    const size_t           at   = link.find('?');
+                    if (at != std::string_view::npos)
+                        h.thread =
+                            model::parseTs(net::queryValue(link.substr(at + 1), "thread_ts"));
                 }
                 if (h.thread == h.ts)
                     h.thread = 0; // a root is a top-level hit
-                h.text = m["text"].str();
-                hits.push_back(h);
+                model::Message msg = mapjson::toMessage(m, _store);
+                h.user             = msg.user;
+                h.author           = std::string(m["username"].str());
+                h.text             = std::move(msg.text);
+                // An app's post often says everything in its attachment.
+                for (const model::Attachment &a : msg.attachments())
+                    if (h.text.empty())
+                        h.text = !a.text.empty() ? a.text : a.title;
+                for (const model::File &f : msg.files())
+                    if (h.text.empty())
+                        h.text = f.name;
+                out.hits.push_back(std::move(h));
+            }
+            out.total    = int(list["total"].integer());
+            out.nextPage = nextSearchPage(list, page);
+            if (done)
+                done(std::move(out));
+        });
+}
+
+void SlackBackend::searchFiles(SearchQuery q, prim::Fn<void(FilesPage)> done) {
+    std::string form = searchForm(_store, q);
+    api("search.files",
+        std::move(form),
+        [this,
+         done = std::move(done),
+         page = q.page](const json::Document &doc, const std::string &err) {
+            if (err == "cancelled")
+                return;
+            FilesPage out;
+            if (!err.empty()) {
+                LOG_WARN("slack", "search.files: %s", err.c_str());
+                out.error = err;
+            } else {
+                const json::Value list = doc.root()["files"];
+                for (json::Value f : list["matches"])
+                    out.files.push_back(mapjson::toSharedFile(f, _store));
+                out.nextPage = nextSearchPage(list, page);
             }
             if (done)
-                done(std::move(hits));
+                done(std::move(out));
         });
 }
 
@@ -2782,6 +2987,8 @@ void SlackBackend::loadChannelCanvas(ConvRef conv, prim::Fn<void(std::string)> d
                     x.featuredWorkflows = std::move(info.featuredWorkflows);
                     x.topic             = std::move(info.topic);
                     x.purpose           = std::move(info.purpose);
+                    x.creator           = info.creator;
+                    x.created           = info.created;
                 });
             } else {
                 // Unknown: keep what the Store has.

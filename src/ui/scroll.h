@@ -200,14 +200,16 @@ public:
     ~VirtualList() override;
 
     // Keep the end in view when appending while scrolled to the end (chat).
-    void setStickToBottom(bool on);
+    void             setStickToBottom(bool on);
+    // After a layout that left contentExtent() at another value.
+    prim::Fn<void()> onExtent;
     // A list shorter than the viewport sits at the bottom (chat) or top.
-    void setBottomAligned(bool on);
-    void setOverscan(float px) { _overscan = px; }
-    void setGap(float px); // vertical space between rows
+    void             setBottomAligned(bool on);
+    void             setOverscan(float px) { _overscan = px; }
+    void             setGap(float px); // vertical space between rows
     // Rows scrolled out kept bound (Adapter::key), at most `rows`, the least
     // recently shown dropped first; 0 (the default) keeps none.
-    void setKeep(size_t rows) { _keep = rows; }
+    void             setKeep(size_t rows) { _keep = rows; }
 
     // ── Model changes ───────────────────────────────────────────────────────
     void itemsInserted(int index, int n);
@@ -253,7 +255,8 @@ public:
     void scrollTo(float y, bool animated = false) override;
 
 private:
-    void placeAt(int index, ItemAlign a);
+    float _toldExtent = -1;
+    void  placeAt(int index, ItemAlign a);
 
 private:
     struct Live {

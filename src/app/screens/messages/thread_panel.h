@@ -46,9 +46,10 @@ public:
 
     // While the panel covers the messages, the header's back arrow takes the
     // close button's place (one "Close thread" button either way).
-    void      setBackShown(bool on);
-    ui::View *backButton() const { return _back; }
-    ui::View *closeButton() const { return _close; }
+    void        setBackShown(bool on);
+    ui::View   *backButton() const { return _back; }
+    ui::View   *closeButton() const { return _close; }
+    std::string whereText() const; // tests: the conversation the header names
 
     ui::View *muteButton() const { return _mute; }
     void      toggleMuted();
@@ -66,16 +67,20 @@ private:
     void refreshMute();
     void refreshBroadcast();
 
-    Context       &_ctx;
-    ui::Clickable *_mute = nullptr, *_download = nullptr, *_openSession = nullptr;
-    ui::Clickable *_back = nullptr, *_close = nullptr;
-    ui::Clickable *_linkChip   = nullptr;
-    ui::Label     *_linkText   = nullptr;
-    MessageList   *_list       = nullptr;
-    ui::View      *_typingSlot = nullptr, *_slot = nullptr, *_composer = nullptr;
-    ui::View      *_broadcastRow = nullptr;
-    ui::CheckBox  *_broadcast    = nullptr;
-    bool           _wanted = false, _blocked = false;
+    Context              &_ctx;
+    ui::Clickable        *_mute = nullptr, *_download = nullptr, *_openSession = nullptr;
+    ui::Clickable        *_back = nullptr, *_close = nullptr;
+    ui::Clickable        *_where      = nullptr; // "#design": opens the conversation
+    ui::Label            *_whereText  = nullptr;
+    ui::Clickable        *_linkChip   = nullptr;
+    ui::Label            *_linkText   = nullptr;
+    MessageList          *_list       = nullptr;
+    ui::View             *_typingSlot = nullptr, *_slot = nullptr, *_composer = nullptr;
+    ui::View             *_broadcastRow = nullptr;
+    ui::CheckBox         *_broadcast    = nullptr;
+    bool                  _wanted = false, _blocked = false;
+    bool                  _fitting = false; // the list's height is to be looked at
+    std::shared_ptr<char> _alive   = std::make_shared<char>(0);
 };
 
 } // namespace screens

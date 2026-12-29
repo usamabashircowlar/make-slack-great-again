@@ -41,8 +41,12 @@ public:
     // The location to show, or an invalid one when there is none.
     NavLocation        goBack(const Validator &valid) { return go(_back, _forward, valid); }
     NavLocation        goForward(const Validator &valid) { return go(_forward, _back, valid); }
+    bool               canBack() const { return !_back.empty(); }
+    bool               canForward() const { return !_forward.empty(); }
+    // Where I was before the current location, newest last.
+    const std::vector<NavLocation> &before() const { return _back; }
     // Drops every trace of a signed-out workspace.
-    void               purge(const std::string &key);
+    void                            purge(const std::string &key);
 
 private:
     static void push(std::vector<NavLocation> &d, const NavLocation &loc);

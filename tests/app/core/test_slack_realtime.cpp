@@ -1067,6 +1067,32 @@ TEST("slack realtime: the presence link keeps teammates' statuses current (issue
     CHECK(e.store.findUser("UNOBODY") == model::kNoUser);
 }
 
+TEST("slack realtime: an app's status on a thread shows until it clears it") {
+    if (!haveServer())
+        return;
+    Env e(true, false);
+    REQUIRE(e.connect());
+    e.be->setPresenceMode(Mode::WhileRunning);
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Active; }));
+    const std::string channel = e.store.conversation(0).id;
+    const auto        frame   = [&](const char *status) { // as Slack sends it
+        sendRtm(
+            R"({"type":"ai_assistant_status","channel_id":")" + channel + R"(","status":")" +
+            status +
+            R"(","bot_user_id":"UMIRA","thread_ts":"1791884373.622309","status_type":"banner",)" +
+            R"("event_ts":"1791884374.000700","ts":"1791884374.000700"})"
+        );
+    };
+    frame("is working...");
+    REQUIRE(pumpUntil([&] { return e.store.typing(0).size() == 1; }));
+    const model::Typing &t = e.store.typing(0)[0];
+    CHECK(t.user == e.store.findUser("UMIRA"));
+    CHECK(t.thread == model::parseTs("1791884373.622309"));
+    CHECK_STR(t.status, "is working...");
+    frame("");
+    CHECK(pumpUntil([&] { return e.store.typing(0).empty(); }));
+}
+
 TEST("slack realtime: rtm.connect refusing the token makes the link unavailable") {
     if (!haveServer())
         return;

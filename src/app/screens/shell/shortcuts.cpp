@@ -92,6 +92,8 @@ const Def kDefs[] = {
      {{K::Num9, Ctrl}, kNone}},
     // Find: Ctrl+F on every platform.
     {Id::SearchMessages, Scope::Window, true, N_("Search messages"), {{K::F, Ctrl}, kNone}},
+    // Slack's: the whole workspace, whatever is open.
+    {Id::SearchEverywhere, Scope::Window, false, N_("Search everywhere"), {{K::G, Ctrl}, kNone}},
     // The keys of the next two are replaced by bindings() (the Ctrl+Enter option).
     {Id::SendMessage, Scope::Documented, true, N_("Send message"), {{K::Enter, 0}, kNone}},
     {Id::NewLine, Scope::Documented, true, N_("New line in message"), {{K::Enter, Shift}, kNone}},

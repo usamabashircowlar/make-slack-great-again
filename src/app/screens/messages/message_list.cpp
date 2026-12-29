@@ -74,6 +74,8 @@ uint64_t keyOf(const MessageList::Item &it) {
     switch (it.kind) {
     case Kind::Day:
         return (1ull << 63) | uint64_t(it.day & 0xffffffff);
+    case Kind::New:
+        return 1ull << 61;
     case Kind::Divider:
         return 1ull << 62;
     default:
@@ -470,6 +472,8 @@ public:
         switch (it.kind) {
         case Kind::Day:
             return kRowDay;
+        case Kind::New:
+            return kRowNew;
         case Kind::Divider:
             return kRowDivider;
         case Kind::System:
@@ -481,6 +485,8 @@ public:
     std::unique_ptr<ui::View> create(int k) override {
         if (k == kRowDay)
             return std::make_unique<DayRow>();
+        if (k == kRowNew)
+            return std::make_unique<NewRow>();
         if (k == kRowDivider)
             return std::make_unique<DividerRow>();
         return std::make_unique<MessageRow>(_l, k);
@@ -496,9 +502,10 @@ public:
         const Item &it = _l._items[size_t(i)];
         if (it.kind == Kind::Day)
             static_cast<DayRow &>(row).setText(_l.itemLabel(size_t(i)));
-        else if (it.kind == Kind::Divider)
+        else if (it.kind == Kind::Divider) {
             static_cast<DividerRow &>(row).setText(_l.itemLabel(size_t(i)));
-        else {
+            static_cast<DividerRow &>(row).setNew(it.isNew);
+        } else if (it.kind != Kind::New) {
             ++_l._rowBinds;
             static_cast<MessageRow &>(row).bind(it);
         }
@@ -985,6 +992,7 @@ void MessageList::showConversation(ConvRef conv) {
         if (_openAnchor.conv.empty())
             _openLastRead = _ctx.store().conversation(conv).lastRead;
     }
+    _newFrom = conv != model::kNoConv ? _ctx.store().conversation(conv).lastRead : 0;
     _list->setBottomAligned(true);
     rebuild(false);
     resetRows();
@@ -1009,6 +1017,7 @@ void MessageList::showThread(ConvRef conv, Ts root) {
     _refreshingThread = conv != model::kNoConv && root != 0;
     _loadingThread = _refreshingThread &&
                      (!_ctx.store().replies(conv, root) || !_ctx.store().findMessage(conv, root));
+    _newFrom       = _refreshingThread ? _ctx.backend().threadReadAt(conv, root) : 0;
     // A thread reads from its root down; a short one sits at the top.
     _list->setBottomAligned(false);
     rebuild(false);
@@ -1024,6 +1033,9 @@ void MessageList::showThread(ConvRef conv, Ts root) {
                 if (alive.expired() || conv != _conv || root != _root || load != _threadLoad)
                     return;
                 _refreshingThread = false;
+                // The answer may be what says how far I had read.
+                if (!_newFrom && !_markedTs)
+                    setNewFrom(_ctx.backend().threadReadAt(conv, root));
                 if (_loadingThread) {
                     _loadingThread = false;
                     rebuild(false);
@@ -1069,9 +1081,10 @@ private:
 
 void MessageList::rebuild(bool notify) {
     std::vector<Item> items;
-    _seenLocalRev = _ctx.store().localRevision();
-    _hiddenRoots  = _root == 0 && _conv != model::kNoConv ? _ctx.store().hiddenThreads(_conv)
-                                                          : std::vector<Ts>();
+    bool              newLine = false;
+    _seenLocalRev             = _ctx.store().localRevision();
+    _hiddenRoots = _root == 0 && _conv != model::kNoConv ? _ctx.store().hiddenThreads(_conv)
+                                                         : std::vector<Ts>();
     if (_fixedMode) {
         // The copies, grouped as anywhere, without day dividers.
         const model::Message *prev = nullptr;
@@ -1096,6 +1109,12 @@ void MessageList::rebuild(bool notify) {
                 }
                 prevDay        = day;
                 const bool sys = isSystem(m);
+                if (_newFrom && !newLine && m.ts > _newFrom && m.ts != _root && !m.pending &&
+                    m.user != _ctx.store().me) {
+                    items.push_back({m.ts, day, Kind::New, false});
+                    newLine = true;
+                    prev    = nullptr;
+                }
                 items.push_back(
                     {m.ts, day, sys ? Kind::System : Kind::Message, prev && groupable(*prev, m)}
                 );
@@ -1107,15 +1126,30 @@ void MessageList::rebuild(bool notify) {
         } else if (_loadingThread) {
             // Nothing until the replies are in (the loading state).
         } else if (const model::Message *root = _ctx.store().findMessage(_conv, _root)) {
-            // The thread view: the root and its replies as one run with day
-            // dividers ("Yesterday" above the root), no reply-count row.
+            // The thread view: the root, how many replies it has, then they,
+            // as one run with day dividers ("Yesterday" above the root).
             std::vector<const model::Message *> run{root};
             if (const auto *replies = _ctx.store().replies(_conv, _root))
                 for (const model::Message &m : *replies)
                     run.push_back(&m);
             addRun(run, true);
+            size_t at = 0;
+            while (at < items.size() && (items[at].ts != _root || items[at].kind == Kind::Day))
+                ++at;
+            if (run.size() > 1 && at < items.size()) {
+                // The "New" line right under it would say it twice: one row.
+                size_t next = at + 1;
+                while (next < items.size() && items[next].kind == Kind::Day)
+                    ++next;
+                const bool allNew = next < items.size() && items[next].kind == Kind::New;
+                if (allNew)
+                    items.erase(items.begin() + ptrdiff_t(next));
+                items.insert(items.begin() + ptrdiff_t(at) + 1, {_root, 0, Kind::Divider});
+                items[at + 1].isNew = allNew;
+            }
         }
     }
+    _hasNewLine = newLine;
     if (!notify) {
         _items = std::move(items);
         updateState();
@@ -1135,7 +1169,7 @@ void MessageList::rebuild(bool notify) {
     const size_t     removed = old.size() - p - s, inserted = items.size() - p - s;
     std::vector<int> changed;
     auto             differs = [](const Item &a, const Item &b) {
-        return a.kind != b.kind || a.grouped != b.grouped;
+        return a.kind != b.kind || a.grouped != b.grouped || a.isNew != b.isNew;
     };
     for (size_t i = 0; i < p; ++i)
         if (differs(old[i], items[i]))
@@ -1150,6 +1184,10 @@ void MessageList::rebuild(bool notify) {
         _list->itemsInserted(int(p), int(inserted));
     for (int i : changed)
         rowsChanged(i, 1);
+    if (_root && (removed || inserted)) // the reply count
+        for (size_t i = 0; i < _items.size() && i < 4; ++i)
+            if (_items[i].kind == Kind::Divider)
+                rowsChanged(int(i), 1);
     updateState();
 }
 
@@ -1501,7 +1539,7 @@ void MessageList::updateTyping() {
     std::vector<std::string_view> names;
     if (_conv != model::kNoConv)
         for (const model::Typing &t : _ctx.store().typing(_conv))
-            if (t.user != _ctx.store().me && t.thread == _root)
+            if (t.user != _ctx.store().me && t.thread == _root && t.status.empty())
                 names.push_back(_ctx.store().user(t.user).label());
     std::string s;
     if (names.size() == 1)
@@ -1529,8 +1567,28 @@ void MessageList::setReading(bool on) {
     if (on == _reading)
         return;
     _reading = on;
-    if (on && _conv != model::kNoConv)
+    if (_conv == model::kNoConv || _fixedMode)
+        return;
+    if (on) {
         scheduleEdgeCheck();
+        return;
+    }
+    // Looking away with all of it read: what comes next is new.
+    const std::vector<model::Message> *msgs =
+        _root ? _ctx.store().replies(_conv, _root) : &_ctx.store().conversation(_conv).messages;
+    if (!msgs || msgs->empty() || msgs->back().pending || _ctx.unreadHeld(_conv, _root))
+        return;
+    const Ts newest = msgs->back().ts;
+    if (_root ? _markedTs == newest : _ctx.store().conversation(_conv).lastRead >= newest)
+        setNewFrom(newest);
+}
+
+void MessageList::setNewFrom(Ts cursor) {
+    if (_newFrom == cursor)
+        return;
+    _newFrom = cursor;
+    if (!_loadingThread)
+        rebuild(true);
 }
 
 void MessageList::scheduleEdgeCheck() {
@@ -1557,6 +1615,10 @@ void MessageList::checkEdges() {
             _markedTs = replies->back().ts;
             _ctx.backend().markThreadRead(_conv, _root, _markedTs);
         }
+        // All of it seen, no line drawn: the next reply is read as it comes.
+        if (_reading && !_refreshingThread && !_hasNewLine && replies && !replies->empty() &&
+            _markedTs == replies->back().ts)
+            _newFrom = 0;
         return;
     }
     // Don't mark the temporary bottom as read while waiting for an explicit target.
@@ -1580,6 +1642,10 @@ void MessageList::checkEdges() {
             if (c.unread || c.mentions)
                 _ctx.backend().markRead(_conv, newest);
         }
+        // All of it seen, no line drawn: the next message is read as it
+        // comes. (Not while the server has newer ones still to load.)
+        if (!_hasNewLine && _markedTs == newest && c.latest <= newest)
+            _newFrom = 0;
     }
     const int first = _list->firstVisible();
     if (c.hasMoreBefore && !_loadingOlder &&
@@ -2021,9 +2087,13 @@ void MessageList::markUnread(Ts ts) {
             return;
         _ctx.holdUnread(_conv, thread);
         _ctx.backend().markThreadUnread(_conv, thread, ts);
+        if (_root == thread)
+            setNewFrom(ts - 1);
     } else {
         _ctx.holdUnread(_conv, 0);
         _ctx.backend().markUnread(_conv, ts);
+        if (!_root)
+            setNewFrom(ts - 1);
     }
 }
 
@@ -3123,8 +3193,10 @@ void MessageList::saveAnchor() {
         const ui::VirtualList::Anchor an = _list->anchor();
         if (an.index < 0 || size_t(an.index) >= _items.size())
             return;
-        a.ts     = _items[size_t(an.index)].ts;
-        a.kind   = _items[size_t(an.index)].kind;
+        a.ts   = _items[size_t(an.index)].ts;
+        a.kind = _items[size_t(an.index)].kind;
+        if (a.kind == Kind::New) // gone by the next visit: its message
+            a.kind = Kind::Message;
         a.offset = an.offset;
     }
     for (SavedAnchor &x : _anchors)

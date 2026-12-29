@@ -8,11 +8,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/status_dialog.cpp
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Today"
 msgstr "今日"
 
-#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/message_search.cpp
 msgid "Yesterday"
 msgstr "昨日"
 
@@ -1132,7 +1132,7 @@ msgstr "画像を読み込み中…"
 msgid "Download"
 msgstr "ダウンロード"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Forward"
 msgstr "転送"
 
@@ -1541,6 +1541,10 @@ msgstr "スレッドを閉じる"
 msgid "View thread"
 msgstr "スレッドを表示"
 
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/threads_page.cpp
+msgid "New"
+msgstr "新着"
+
 #: src/app/screens/messages/rows.cpp
 msgid "Sent using %1"
 msgstr "%1 を使用して送信"
@@ -1569,7 +1573,7 @@ msgstr "リマインダー — 期限超過"
 msgid "Reminder — %1"
 msgstr "リマインダー — %1"
 
-#: src/app/screens/messages/rows.cpp src/app/screens/shell/saved_page.cpp
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/saved_page.cpp
 msgid "Saved for later"
 msgstr "後で見るために保存済み"
 
@@ -1677,7 +1681,7 @@ msgstr "[ファイル: %1]"
 msgid "untitled"
 msgstr "無題"
 
-#: src/app/screens/messages/thread_export.cpp src/app/screens/shell/activity_page.cpp
+#: src/app/screens/messages/thread_export.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/message_search.cpp
 msgid "Thread in %1"
 msgstr "%1のスレッド"
 
@@ -1717,7 +1721,7 @@ msgstr "スレッドを保存"
 msgid "Appearance"
 msgstr "外観"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_details.cpp
 msgid "Notifications"
 msgstr "通知"
 
@@ -1769,7 +1773,7 @@ msgstr "絵文字を選択"
 msgid "Settings"
 msgstr "設定"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell_mobile.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shell_mobile.cpp
 msgid "Back"
 msgstr "戻る"
 
@@ -1849,7 +1853,7 @@ msgstr "12時間表示（午後2:34）"
 msgid "24-hour clock (14:34)"
 msgstr "24時間表示（14:34）"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/sidebar.cpp
 msgid "Channels"
 msgstr "チャンネル"
 
@@ -1861,7 +1865,7 @@ msgstr "チャンネル名の下にトピックを表示する"
 msgid "In Mattermost, that's the channel header."
 msgstr "Mattermost ではチャンネルヘッダーのことです。"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "スレッド"
 
@@ -2933,7 +2937,7 @@ msgstr "既読にする"
 msgid "Mark as unread"
 msgstr "未読にする"
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Activity"
 msgstr "アクティビティ"
 
@@ -2941,7 +2945,7 @@ msgstr "アクティビティ"
 msgid "All"
 msgstr "すべて"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp
 msgid "DMs"
 msgstr "DM"
 
@@ -2949,7 +2953,7 @@ msgstr "DM"
 msgid "Mentions"
 msgstr "メンション"
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/dm_list.cpp src/app/screens/shell/threads_page.cpp
 msgid "Unread only"
 msgstr "未読のみ"
 
@@ -2961,7 +2965,7 @@ msgstr "アクティビティを読み込み中…"
 msgid "Couldn't load activity. Try again later."
 msgstr "アクティビティを読み込めませんでした。後でもう一度お試しください。"
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/dm_list.cpp src/app/screens/shell/threads_page.cpp
 msgid "You're all caught up."
 msgstr "すべて確認済みです。"
 
@@ -3017,9 +3021,21 @@ msgstr "canvasの削除に失敗しました: %1"
 msgid "Close details"
 msgstr "詳細を閉じる"
 
-#: src/app/screens/shell/channel_details.cpp
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
 msgid "Details"
 msgstr "詳細"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "Members"
+msgstr "メンバー"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "Add people"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/context_menus.cpp src/app/screens/shell/shell.cpp
+msgid "Leave channel"
+msgstr "チャンネルから退出"
 
 #: src/app/screens/shell/channel_details.cpp
 msgid "Not set"
@@ -3039,6 +3055,14 @@ msgid_plural "%n members"
 msgstr[0] "%n人のメンバー"
 
 #: src/app/screens/shell/channel_details.cpp
+msgid "Created by %1 on %2"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Created by %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp
 msgid "A channel needs a name."
 msgstr "チャンネル名を入力してください。"
 
@@ -3054,13 +3078,13 @@ msgstr "チャンネルの詳細"
 msgid "New group DM"
 msgstr "グループDMを作成"
 
-#: src/app/screens/shell/channel_dialogs.cpp
-msgid "Search for people"
-msgstr "メンバーを検索"
-
 #: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/profile_card.cpp src/app/screens/shell/saved_page.cpp
 msgid "Message"
 msgstr "メッセージ"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for people"
+msgstr "メンバーを検索"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "%n person"
@@ -3075,7 +3099,7 @@ msgstr "チャンネルを検索"
 msgid "Create Channel"
 msgstr "チャンネルを作成"
 
-#: src/app/screens/shell/channel_dialogs.cpp
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/message_search.cpp
 msgid "People"
 msgstr "メンバー"
 
@@ -3135,6 +3159,14 @@ msgstr "人のメンバー"
 msgid "Joined"
 msgstr "参加済み"
 
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add people to %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add"
+msgstr "追加"
+
 #: src/app/screens/shell/composer.cpp
 msgid "Message sent"
 msgstr "メッセージを送信しました"
@@ -3163,7 +3195,7 @@ msgstr "下線"
 msgid "Strikethrough"
 msgstr "取り消し線"
 
-#: src/app/screens/shell/composer.cpp
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/message_search.cpp
 msgid "Link"
 msgstr "リンク"
 
@@ -3382,10 +3414,6 @@ msgid "Conversation details"
 msgstr "会話の詳細"
 
 #: src/app/screens/shell/context_menus.cpp
-msgid "Leave channel"
-msgstr "チャンネルから退出"
-
-#: src/app/screens/shell/context_menus.cpp
 msgid "Leave conversation"
 msgstr "会話から退出"
 
@@ -3498,12 +3526,52 @@ msgid "Close conversation"
 msgstr "会話を閉じる"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Log out from %1"
 msgstr "%1からログアウト"
 
 #: src/app/screens/shell/context_menus.cpp
 msgid "Sort"
 msgstr "並べ替え"
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "now"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "%1 min"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp src/app/screens/shell/sidebar.cpp
+msgid "Direct messages"
+msgstr "ダイレクトメッセージ"
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "Unreads"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "New message"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "Find a DM…"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "You: %1"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "No direct messages found."
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "No direct messages yet."
+msgstr ""
 
 #: src/app/screens/shell/files_page.cpp
 msgid "Go to message"
@@ -3544,10 +3612,6 @@ msgstr "GIPHYがこのAPIキーを拒否しました。"
 #: src/app/screens/shell/header.cpp
 msgid "View members"
 msgstr "メンバーを表示"
-
-#: src/app/screens/shell/header.cpp
-msgid "Members"
-msgstr "メンバー"
 
 #: src/app/screens/shell/header.cpp
 msgid "Find members"
@@ -3593,7 +3657,7 @@ msgstr "アクティブ"
 msgid "Away"
 msgstr "離席中"
 
-#: src/app/screens/shell/header.cpp
+#: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp
 msgid "Messages"
 msgstr "メッセージ"
 
@@ -3601,7 +3665,7 @@ msgstr "メッセージ"
 msgid "Add canvas"
 msgstr "canvasを追加"
 
-#: src/app/screens/shell/header.cpp
+#: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp
 msgid "Files"
 msgstr "ファイル"
 
@@ -3743,8 +3807,100 @@ msgid "Only in this chat"
 msgstr "このチャットのみ"
 
 #: src/app/screens/shell/message_search.cpp
+msgid "Most relevant"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Newest"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Oldest"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "From"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "In"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Date"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Has"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Type something to search for."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No files found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Too many searches. Try again in a minute."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Search failed. Try again later."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
 msgid "No results found."
 msgstr "結果が見つかりませんでした。"
+
+#: src/app/screens/shell/message_search.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Search everywhere"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Not joined"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No channels found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No people found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 7 days"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 30 days"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 12 months"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Any time"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "File"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Reaction"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Pin"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "In a thread"
+msgstr ""
 
 #: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
 msgid "Couldn't find the message."
@@ -3790,7 +3946,7 @@ msgstr "%1 には一致する会話がありません。他のワークスペー
 msgid "Reminder set for %1"
 msgstr "リマインダー: %1"
 
-#: src/app/screens/shell/saved_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/saved_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Saved messages"
 msgstr "保存済みメッセージ"
 
@@ -3810,7 +3966,7 @@ msgstr "スレッド内"
 msgid "Send now"
 msgstr "今すぐ送信"
 
-#: src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Scheduled messages"
 msgstr "予約済みメッセージ"
 
@@ -3939,8 +4095,16 @@ msgid "Reconnect to send messages"
 msgstr "メッセージを送信するには再接続してください"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Search messages, files, channels and people"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
+
+#: src/app/screens/shell/shell.cpp
+msgid "History"
+msgstr ""
 
 #: src/app/screens/shell/shell.cpp
 msgid "Pin window on top"
@@ -3963,6 +4127,14 @@ msgid "Add workspace"
 msgstr "ワークスペースを追加"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Home"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "Later"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "Slack sign-in expired. Showing cached messages."
 msgstr "Slack のサインインの有効期限が切れました。キャッシュされたメッセージを表示しています。"
 
@@ -3977,6 +4149,18 @@ msgstr "同じアプリキーが別のデバイスで使用されており、Sla
 #: src/app/screens/shell/shell.cpp
 msgid "How to solve this?"
 msgstr "解決方法は？"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Notifications: %1"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "Leave %1? You'll stop getting its messages. To come back to a private channel, someone has to add you."
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "閉じる"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Submitting notification to macOS…"
@@ -4001,6 +4185,10 @@ msgstr "セッションの期限が切れました。クリックして再度サ
 #: src/app/screens/shell/shell.cpp
 msgid "Your %1 session has expired. Click to sign in again."
 msgstr "%1 のセッションの期限が切れました。クリックして再度サインインしてください。"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Recent"
+msgstr ""
 
 #: src/app/screens/shell/shell.cpp
 msgid "Point at a sent message, or choose one with Tab and the arrow keys, then press %1."
@@ -4450,10 +4638,6 @@ msgstr "スター付き"
 #: src/app/screens/shell/sidebar.cpp src/app/screens/shell/teammate_page.cpp
 msgid "Sessions"
 msgstr "セッション"
-
-#: src/app/screens/shell/sidebar.cpp
-msgid "Direct messages"
-msgstr "ダイレクトメッセージ"
 
 #: src/app/screens/shell/sidebar.cpp
 msgid "Agents & apps"
@@ -4925,10 +5109,6 @@ msgid "%1 and you"
 msgstr "%1とあなた"
 
 #: src/app/screens/shell/threads_page.cpp
-msgid "New"
-msgstr "新着"
-
-#: src/app/screens/shell/threads_page.cpp
 msgid "Show 1 more reply"
 msgstr "他1件の返信を表示"
 
@@ -5063,10 +5243,6 @@ msgstr "このまま閉じてもよろしいですか？"
 #: src/app/screens/shell/workflow_form.cpp
 msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
 msgstr "まだ入力の途中のようです。今閉じると、ここまでに入力した内容が失われる可能性があります。"
-
-#: src/app/screens/shell/workflow_form.cpp
-msgid "Leave"
-msgstr "閉じる"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"
@@ -5205,6 +5381,22 @@ msgstr "トピック"
 #: src/app/slack/slack_actions.cpp
 msgid "You don't have permission to change this."
 msgstr "これを変更する権限がありません。"
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to add people to this channel."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Join the channel first, then add people."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "The channel is archived."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "%1 of %2 people couldn't be added: %3"
+msgstr ""
 
 #: src/app/slack/slack_actions.cpp
 msgid "Could not update profile: %1"
@@ -5598,9 +5790,6 @@ msgstr "ダウンロードした更新ファイルが破損しています（チ
 
 #~ msgid "Enter a valid email address."
 #~ msgstr "有効なメールアドレスを入力してください。"
-
-#~ msgid "Add"
-#~ msgstr "追加"
 
 #~ msgid "%1 needs an app password to sign in"
 #~ msgstr "%1 でサインインするにはアプリパスワードが必要です"

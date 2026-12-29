@@ -40,9 +40,10 @@ struct Settings {
     int           x = 0, y = 0;
     bool          maximized   = false;
     ui::ThemeMode theme       = ui::ThemeMode::System;
-    int           threadWidth = 360;  // thread panel width, px
-    bool          useTray     = true; // the tray icon; the window's close hides it there
-    bool          showRail    = true; // the workspace rail; the footer's toggle hides it
+    int           threadWidth = 360;   // thread panel width, px
+    bool          useTray     = true;  // the tray icon; the window's close hides it there
+    bool          showRail    = true;  // the workspace rail; the footer's toggle hides it
+    bool          sidebarDms  = false; // the sidebar shows the Direct messages view
 
     // ── Appearance ──────────────────────────────────────────────────────────
     int                      paletteLight = 0, paletteDark = 1; // ui::Palette per content mode

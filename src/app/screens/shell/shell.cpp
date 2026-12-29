@@ -29,6 +29,7 @@
 #include "screens/shell/context_menus.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
+#include "screens/shell/dm_list.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/nav_chrome.h"
 #include "screens/shell/profile_card.h"
@@ -91,10 +92,11 @@ namespace {
 // does not say how tall its title bar is.
 constexpr float kMacTitleBarH = 38;
 #else
-constexpr float kTitleBarH = 22; // the compact title strip (Linux/Windows)
+constexpr float kTitleBarH = 40; // the title strip with the search bar (Linux/Windows)
 #endif
 constexpr float kRailW = 64;
-constexpr float kListW = 240, kListMinW = 160, kListMaxW = 400;
+constexpr float kListW = 240, kListMinW = 160, kListMaxW = 560;
+constexpr float kDmListW = 340, kActivityListW = 400; // the other lists start wider
 constexpr float kResizeEdge          = 6;
 // Settings changes are written this long after the first of a burst.
 constexpr int   kSettingsSaveDelayMs = 500;
@@ -479,6 +481,60 @@ private:
     double                   _lastTick = 0;
 };
 
+// One of the rail's places (Home, DMs, Activity, Later): the icon in a
+// rounded box, lit while it is the one shown, its name under it and a red
+// count over the box's corner.
+class RailNavItem final : public Clickable {
+public:
+    static constexpr float kBox = 36;
+    RailNavItem(Icon icon, std::string name) : _icon(icon), _name(std::move(name)) {
+        setRole(Role::Tab);
+        setLook({C::None, C::None, C::None, C::None, 8, C::SidebarText});
+        setHoverRepaint(true);
+        style().width(kRailW).height(56).noShrink();
+        _label = add<Label>(_name, Font::Tiny, C::SidebarText);
+        _label->setMaxLines(1);
+        _label->setAlign(text::LayoutOptions::Align::Center);
+        _label->setHitTransparent(true);
+        _badge = add<Badge>(0);
+        _badge->setHitTransparent(true);
+        _badge->setVisible(false);
+    }
+    void setCount(int n) {
+        if (n == _badge->count())
+            return;
+        _badge->setCount(n);
+        _badge->setVisible(n > 0);
+        invalidateLayout();
+    }
+    int         count() const { return _badge->count(); }
+    std::string accessibleName() const override { return _name; }
+    void        layout() override {
+        const SizeF l = _label->measure(width(), 20), b = _badge->measure(60, 30);
+        _label->setFrame({0, kBox + 2, width(), l.h});
+        _badge->setFrame({std::min(width() - b.w, width() / 2 + 6), -4, b.w, b.h});
+    }
+    void paint(gfx::Painter &p) override {
+        const float x = snapPx((width() - kBox) / 2);
+        if (checked() || hovered())
+            p.fillRoundRect(
+                {x, 0, kBox, kBox}, 8, color(checked() ? C::SidebarSelected : C::SidebarHover)
+            );
+        gfx::drawIcon(
+            p,
+            _icon,
+            {snapPx(x + (kBox - 18) / 2), snapPx((kBox - 18) / 2), 18, 18},
+            color(checked() ? C::SidebarSelectedText : C::SidebarText)
+        );
+    }
+
+private:
+    Icon        _icon;
+    std::string _name;
+    Label      *_label = nullptr;
+    Badge      *_badge = nullptr;
+};
+
 // The rail: the nav gradient behind the workspaces, "+" and the gear.
 class Rail final : public View {
 public:
@@ -674,11 +730,10 @@ public:
     ThreadArea(screens::Context &ctx, Avatars &avatars, DraftStash &drafts) : _ctx(ctx) {
         setBackground(C::Surface);
 #ifdef MSGA_HAVE_MESSAGES
-        (void)avatars;
         panel = add<screens::ThreadPanel>(ctx);
         panel->style().flex(1);
         typing = static_cast<TypingIndicator *>(
-            panel->setTyping(std::make_unique<TypingIndicator>(ctx))
+            panel->setTyping(std::make_unique<TypingIndicator>(ctx, &avatars))
         );
         composer =
             static_cast<Composer *>(panel->setComposer(std::make_unique<Composer>(ctx, drafts)));
@@ -1124,6 +1179,7 @@ Shell::Shell(
             closeThread();
     });
     shortcuts::install(win, Id::SearchMessages, [this] { openSearch(); });
+    shortcuts::install(win, Id::SearchEverywhere, [this] { openSearch(true); });
     shortcuts::install(win, Id::QuickSwitch, [this] { showQuickSwitcher(); });
     shortcuts::install(win, Id::OpenThreads, [this] {
         if (!topDialog() && !settingsOverWindow() && pageAvailable(Page::Threads))
@@ -1472,6 +1528,7 @@ void Shell::showForm(model::Backend *be, model::Form form) {
 
 Shell::~Shell() {
     _ctx.app.cancelTimer(_errorTimer);
+    _ctx.app.cancelTimer(_railNavTimer);
     for (plat::TimerId id : _resolveTimers)
         _ctx.app.cancelTimer(id);
     _ctx.app.cancelTimer(_attentionTimer);
@@ -1557,6 +1614,35 @@ public:
     prim::Fn<void()>       onStyleChanged; // a theme or palette switch
 };
 
+#ifndef __APPLE__
+// The title strip's search bar: a wide translucent field in looks, a button
+// in fact; a click opens the search over the whole workspace, right under it.
+class SearchBar final : public Clickable {
+public:
+    SearchBar() {
+        setRole(Role::Button);
+        setFocusable(false);
+        setCursor(plat::Cursor::IBeam);
+        setTooltip(shortcuts::tip(tr("Search everywhere"), shortcuts::Id::SearchEverywhere));
+        style().row().height(28).padding(10, 0).spacing(8).items(Align::Center);
+        auto *icon = add<IconView>(Icon::Search, 14, C::TitleBarControl);
+        icon->setHitTransparent(true);
+        auto *text = add<Label>(
+            tr("Search messages, files, channels and people"), Font::Control, C::TitleBarControl
+        );
+        text->setMaxLines(1);
+        text->setHitTransparent(true);
+        text->style().flex(1);
+        text->style().shrink = 1;
+    }
+    void paint(gfx::Painter &p) override {
+        // The strip's own text colour, thin: right on every theme's strip.
+        const Color c = color(C::TitleBarControl) & 0xffffffU;
+        p.fillRoundRect(bounds(), 6, c | (hovered() ? 0x48000000U : 0x30000000U));
+    }
+};
+#endif
+
 void Shell::buildTitleBar(View *parent) {
     auto *strip = parent->add<TitleStrip>();
     _titleBar   = strip;
@@ -1577,7 +1663,36 @@ void Shell::buildTitleBar(View *parent) {
 #else
     _titleBarH = kTitleBarH;
     _titleBar->style().row().height(kTitleBarH).noShrink().items(Align::Center);
-    _titleBar->add<View>()->style().flex(1);
+    if constexpr (kMobile) {
+        _titleBar->add<View>()->style().flex(1);
+    } else {
+        const auto nav = [this](Icon icon, std::string tip, prim::Fn<void()> click) {
+            auto *b = _titleBar->add<IconButton>(icon, std::move(tip));
+            b->style().size(30, 28).noShrink();
+            b->setIconSize(17);
+            b->setTextColor(C::TitleBarControl);
+            b->setLook({C::None, C::SidebarHover, C::SidebarHover, C::None, 6});
+            b->setFocusable(false);
+            b->onClick = std::move(click);
+            return b;
+        };
+        _titleBar->add<View>()->style().flex(1);
+        _backBtn = nav(Icon::ArrowLeft, shortcuts::tip(tr("Back"), shortcuts::Id::NavBack), [this] {
+            navigateHistory(true);
+        });
+        _forwardBtn =
+            nav(Icon::ArrowRight, shortcuts::tip(tr("Forward"), shortcuts::Id::NavForward), [this] {
+                navigateHistory(false);
+            });
+        _historyBtn = nav(Icon::Clock, tr("History"), [this] { openHistoryMenu(); });
+        _titleBar->add<View>()->style().width(10);
+        _searchBar          = _titleBar->add<SearchBar>();
+        _searchBar->onClick = [this] { openSearch(true); };
+        _searchBar->style().flex(4);
+        _searchBar->style().maxW = 760;
+        _titleBar->add<View>()->style().flex(1);
+        updateNavButtons();
+    }
 #endif
     strip->onStyleChanged = [this] { styleChanged(); };
     _builtTextScale       = textScale();
@@ -1767,6 +1882,19 @@ void Shell::buildRail(View *parent) {
         addWorkspace({r.x + r.w, r.y});
     };
     rebuildAppMenu(); // macOS: the same in the app menu
+    if constexpr (!kMobile) {
+        _railNav = _rail->add<View>();
+        _railNav->style().margins(0, 20, 0, 0).spacing(6).noShrink();
+        const auto item = [this](RailPlace at, Icon icon, std::string name) {
+            auto *i    = _railNav->add<RailNavItem>(icon, std::move(name));
+            i->onClick = [this, at] { goToPlace(at); };
+            _railItems.push_back(i);
+        };
+        item(RailPlace::Home, Icon::House, tr("Home"));
+        item(RailPlace::Dms, Icon::MessagesSquare, tr("DMs"));
+        item(RailPlace::Activity, Icon::Bell, tr("Activity"));
+        item(RailPlace::Later, Icon::Bookmark, tr("Later"));
+    }
     _rail->add<View>()->style().flex(1);
     auto *prefs    = _rail->add<GhostButton>(Icon::Settings2, tr("Settings"));
     _prefsBtn      = prefs;
@@ -1787,7 +1915,20 @@ void Shell::buildMain(View *parent, bool flushEdges) {
 #else
     _header = _mainPane->add<ConvHeader>(_ctx, _avatars);
 #endif
-    _header->onSearch   = [this] { openSearch(); };
+    _header->onSearch = [this] { openSearch(); };
+    // The name: what the channel says about itself, a person's profile, a
+    // group's people.
+    _header->onTitle  = [this](RectF at) {
+        if (_current == kNoConv)
+            return;
+        const model::Conversation &c = _ctx.store().conversation(_current);
+        if (_ctx.backend().about(_current))
+            detailsOpen() ? closeDetails() : openDetails(_current);
+        else if (c.kind == model::ConvKind::Dm && c.dmUser != model::kNoUser)
+            showProfile(c.dmUser, at);
+        else if (c.kind == model::ConvKind::Group)
+            _header->openMembers(at);
+    };
     _topicLine          = _mainPane->add<TopicLine>(_ctx);
     _topicLine->onClick = [this] { detailsOpen() ? closeDetails() : openDetails(_current); };
     _topicLine->setVisible(false);
@@ -1898,7 +2039,7 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     buildSavedPage(stack);
     buildScheduledPage(stack);
     _swipeBadge = stack->add<SwipeIndicator>(); // above the list, the panel and the canvas
-    _typing     = area->add<TypingIndicator>(_ctx);
+    _typing     = area->add<TypingIndicator>(_ctx, &_avatars);
     _composer   = area->add<Composer>(_ctx, _drafts);
     _composer->setEnabled(false); // until a conversation is open
 #ifdef MSGA_HAVE_MESSAGES
@@ -1907,7 +2048,7 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _composer->pageTarget = static_cast<MessageStandIn *>(_messages);
 #endif
     _composer->onStartWorkflow = [this](const std::string &trigger) { startWorkflow(trigger); };
-    _search                    = areaHost->add<MessageSearch>(_ctx);
+    _search                    = areaHost->add<MessageSearch>(_ctx, _avatars);
     _search->onResult = [this](ConvRef conv, Ts ts, Ts thread) { jumpToMessage(conv, ts, thread); };
     _search->onHidden = [this] {
         if (!kMobile && _current != kNoConv)
@@ -1928,7 +2069,7 @@ void Shell::buildMain(View *parent, bool flushEdges) {
             body->setFull(true); // onCoveringChanged sees to the search and focus
         } else if (!full) {
             body->setFull(false);
-            _settings.threadWidth = int(std::clamp(want, lo, hi));
+            *body->savedWidth = int(std::clamp(want, lo, hi));
         }
         body->invalidateLayout();
     });
@@ -1940,12 +2081,36 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     _details = body->add<ChannelDetails>(_ctx);
     _details->style().width(float(_settings.threadWidth)).noShrink();
     _details->setVisible(false);
-    _details->onClose = [this] { closeDetails(); };
-    _details->onError = [this](const std::string &message) { showError(message); };
-    body->area        = areaHost;
-    body->splitter    = _splitter;
-    body->thread      = _thread;
-    body->savedWidth  = &_settings.threadWidth;
+    _details->onClose    = [this] { closeDetails(); };
+    _details->onError    = [this](const std::string &message) { showError(message); };
+    _details->notifyText = [this](ConvRef c) {
+        return _menus ? i18n::arg(tr("Notifications: %1"), _menus->notifyText(c)) : std::string();
+    };
+    _details->onNotify    = [this](ConvRef c, RectF at) { _menus->showNotify(c, at); };
+    _details->onMembers   = [this](ConvRef, RectF at) { _header->openMembers(at); };
+    _details->onAddPeople = _header->onAddPeople = [this](ConvRef c) { openAddPeople(c); };
+    _details->onLeave                            = [this](ConvRef c) {
+        auto d = Dialog::confirm(
+            tr("Leave channel"),
+            i18n::arg(
+                tr("Leave %1? You'll stop getting its messages. To come back to a private "
+                   "channel, someone has to add you."),
+                searchConvLabel(_ctx.store, c)
+            ),
+            tr("Leave"),
+            Button::Kind::Danger,
+            themed(C::FormText)
+        );
+        d->onAccepted = [this, id = _ctx.store().conversation(c).id] {
+            if (const ConvRef now = _ctx.store().findConversation(id); now != kNoConv)
+                _menus->run(Menus::kLeave, now);
+        };
+        _win.showPopup(std::move(d));
+    };
+    body->area       = areaHost;
+    body->splitter   = _splitter;
+    body->thread     = _thread;
+    body->savedWidth = &_settings.threadWidth;
 
     body->onCoveringChanged = [this](bool on) {
         _thread->setCovering(on);
@@ -2216,7 +2381,9 @@ void Shell::open(ConvRef conv) {
     showMessageArea();
     if (conv != _current && threadOpen())
         closeThread(); // a leave path: the thread composer stashes its draft
-    _current = conv;
+    _current  = conv;
+    _lastChat = _ctx.store().conversation(conv).id;
+    railNavSoon();
     noteNav(here(conv));
     _welcome->setVisible(false);
     _header->setVisible(true);
@@ -2278,6 +2445,10 @@ void Shell::leaveWorkspace() {
     if (_scheduledPage)
         _scheduledPage->clear();
     _search->reset(); // another workspace: the query and results go
+    _sidebar->dms().clear();
+    _sidebar->activity().clear(); // its items point into the old workspace
+    _activityPlace = false;
+    _lastChat.clear();
     if (threadOpen())
         closeThread(); // a leave path: the thread composer stashes its draft
     if (_thread)
@@ -2313,6 +2484,7 @@ void Shell::leaveWorkspace() {
 
 void Shell::purgeHistory(const std::string &key) {
     _nav.purge(key);
+    updateNavButtons();
     if (_pendingNav.key == key)
         _pendingNav = {};
 }
@@ -2350,6 +2522,7 @@ void Shell::noteNav(const NavLocation &loc) {
         _nav.recordOpen(loc);
         _pendingNav = {}; // a direct open wins over a jump still waiting
     }
+    updateNavButtons();
 }
 
 bool Shell::navigateHistory(bool back) {
@@ -2369,6 +2542,7 @@ bool Shell::navigateHistory(bool back) {
         return findRunning(l.key) != nullptr && onSwitchWorkspace;
     };
     const NavLocation target = back ? _nav.goBack(valid) : _nav.goForward(valid);
+    updateNavButtons();
     if (!target.valid())
         return false;
     _pendingNav = target;
@@ -2468,12 +2642,86 @@ void Shell::closeFrontmost() {
         _win.onCloseRequested();
 }
 
-void Shell::openSearch() {
+void Shell::openSearch(bool everywhere) {
     if (!_signedIn)
         return;
     showMessageArea(); // the search sits over the messages
     _search->setScopeConv(_current);
+    // Asked for the whole workspace while it shows for this chat (or the
+    // other way round): the scope changes, it stays open.
+    const bool swap = everywhere != _searchedEverywhere;
+    if (_search->shown() && swap && _current != kNoConv) {
+        _searchedEverywhere = everywhere;
+        _search->setOnlyHere(!everywhere);
+        return;
+    }
+    if (everywhere)
+        _search->setOnlyHere(false);
+    else if (swap) // the bar's scope isn't this chat's: back to its own
+        _search->setOnlyHere(_current != kNoConv);
+    _searchedEverywhere = everywhere;
     _search->toggle();
+}
+
+// The title strip's arrows: lit while there is somewhere to go.
+void Shell::updateNavButtons() {
+    if (!_backBtn)
+        return;
+    _backBtn->setEnabled(_nav.canBack());
+    _forwardBtn->setEnabled(_nav.canForward());
+    _historyBtn->setEnabled(_nav.canBack());
+}
+
+// The clock: where I was in this workspace, latest first.
+void Shell::openHistoryMenu() {
+    std::vector<MenuItem>    items;
+    std::vector<NavLocation> places;
+    const auto              &before = _nav.before();
+    for (size_t i = before.size(); i-- > 0 && places.size() < 12;) {
+        const NavLocation &l = before[i];
+        if (l.key != _activeKey || l == _nav.current() ||
+            std::find(places.begin(), places.end(), l) != places.end())
+            continue;
+        MenuItem it;
+        it.id = int(places.size());
+        if (l.page) {
+            if (!pageAvailable(Page(l.page)))
+                continue;
+            switch (Page(l.page)) {
+            case Page::Activity:
+                it.label = tr("Activity");
+                break;
+            case Page::Threads:
+                it.label = tr("Threads");
+                break;
+            case Page::Saved:
+                it.label = tr("Saved messages");
+                break;
+            case Page::Scheduled:
+                it.label = tr("Scheduled messages");
+                break;
+            default:
+                continue;
+            }
+        } else {
+            const ConvRef c = _ctx.store().findConversation(l.conv);
+            if (c == kNoConv)
+                continue;
+            it.label = searchConvLabel(_ctx.store, c);
+        }
+        items.push_back(std::move(it));
+        places.push_back(l);
+    }
+    if (items.empty())
+        return;
+    items.insert(items.begin(), MenuItem::headerItem(tr("Recent")));
+    Menu::show(_win, _historyBtn->windowRect(), std::move(items), [this, places](int id) {
+        const NavLocation &l = places[size_t(id)];
+        if (l.page)
+            showPage(Page(l.page));
+        else
+            open(_ctx.store().findConversation(l.conv));
+    });
 }
 
 // The messages back beside a full-width thread panel: for whatever needs them
@@ -2721,9 +2969,33 @@ void Shell::focusPane(bool back) {
     }
 }
 
+// A thread beside the Activity page, which stays: most of the room is its,
+// as there is no conversation to read next to it. Ends as any thread does.
+void Shell::openThreadBeside(ConvRef conv, Ts ts, Ts root) {
+    auto *body = static_cast<ThreadBody *>(_thread->parent());
+    cancelMessageJump();
+    if (!_besideWidth)
+        _besideWidth = int(body->width() * 0.58f);
+    _threadBeside    = true;
+    body->savedWidth = &_besideWidth;
+    showThreadPanel(conv, root);
+    if (auto *panel = static_cast<screens::ThreadPanel *>(threadPanel()); panel && ts != root)
+        panel->list().jumpTo(ts, [this] { showError(tr("Couldn't find the message.")); });
+}
+
+bool Shell::besideShows(ConvRef conv, Ts root) const {
+    return _threadBeside && threadOpen() && _thread->conv == conv && _thread->root == root;
+}
+
 void Shell::openThread(ConvRef conv, Ts root) {
     if (conv != _current)
         open(conv);
+    _threadBeside                                            = false;
+    static_cast<ThreadBody *>(_thread->parent())->savedWidth = &_settings.threadWidth;
+    showThreadPanel(conv, root);
+}
+
+void Shell::showThreadPanel(ConvRef conv, Ts root) {
     closeDetails();
     cancelMessageJump();
     _ctx.releaseUnread(conv, root); // opened again (see open)
@@ -2764,6 +3036,12 @@ void Shell::closeThread() {
 #endif
     _splitter->setVisible(false);
     _ctx.backend().setActiveConversation(_current, 0);
+    if (std::exchange(_threadBeside, false)) {
+        _activityPage->clearOpened();
+        if (_activityPage->visible())
+            _activityPage->scroll().focus();
+        return;
+    }
     if constexpr (!kMobile)
         _composer->edit().focus();
 }
@@ -2782,6 +3060,7 @@ void Shell::openDetails(ConvRef conv) {
     if (conv != _current)
         return;
     closeThread();
+    static_cast<ThreadBody *>(_details->parent())->savedWidth = &_settings.threadWidth;
     _details->show(conv);
     if (detailsOpen())
         return;
@@ -2868,9 +3147,30 @@ void Shell::buildActivityPage(View *stack) {
     _activityPage = stack->add<ActivityPage>(_ctx, _avatars);
     _activityPage->setVisible(false);
     _activityPage->onOpenMessage = [this](ConvRef c, Ts ts, Ts thread) {
+#ifdef MSGA_HAVE_MESSAGES
+        if (thread && !kMobile) {
+            openThreadBeside(c, ts, thread);
+            return;
+        }
+#endif
         jumpToMessage(c, ts, thread);
     };
-    _sidebar->onActivity = [this] { showPage(Page::Activity); };
+    // With the rail there to leave it by, Activity is the sidebar's own
+    // column, what is picked in it opening beside: a thread over the whole
+    // pane (its conversation is a "Close thread" away).
+    _sidebar->onActivity = [this] {
+        if (_railNav && _rail->visible())
+            goToPlace(RailPlace::Activity);
+        else
+            showPage(Page::Activity);
+    };
+    _sidebar->activity().onOpenMessage = [this](ConvRef c, Ts ts, Ts thread) {
+        jumpToMessage(c, ts, thread);
+#ifdef MSGA_HAVE_MESSAGES
+        if (thread && threadOpen())
+            static_cast<ThreadBody *>(_thread->parent())->setFull(true);
+#endif
+    };
 }
 
 // ── The overview pages ──────────────────────────────────────────────────────
@@ -2931,6 +3231,7 @@ void Shell::showPage(Page p) {
     page->open();
     page->scroll().focus();
     noteNav({_activeKey, {}, uint8_t(p)}); // back/forward lands here too
+    refreshRailNav();
 }
 
 void Shell::leaveConversationChrome(bool keepComposer) {
@@ -3754,6 +4055,8 @@ void Shell::lookUpCanvas(ConvRef conv) {
 
 void Shell::onChange(const model::Change &ch) {
     using K = model::ChangeKind;
+    if (ch.kind == K::Meta || ch.kind == K::Roster)
+        railNavSoon();
     if (ch.kind == K::Roster) { // the workspace arrived (or changed): its icon, the tray menu
         refreshWorkspaceIcon();
         rebuildTrayMenu();
@@ -4499,6 +4802,87 @@ int Shell::workspaceDot(const std::string &key) const {
     return t ? t->dot : -1;
 }
 
+// A click on one of the rail's places. Home and DMs swap the sidebar's list
+// and bring the last chat back from a page.
+void Shell::goToPlace(RailPlace at) {
+    if (!_signedIn)
+        return;
+    if (at == RailPlace::Later) {
+        showPage(Page::Saved);
+        return;
+    }
+    const bool dms = at == RailPlace::Dms;
+    _activityPlace = at == RailPlace::Activity;
+    if (!_activityPlace && _settings.sidebarDms != dms) {
+        _settings.sidebarDms = dms;
+        saveSettingsSoon();
+    }
+    refreshRailNav();
+    if (_current != kNoConv)
+        return;
+    ConvRef c = _ctx.store().findConversation(_lastChat);
+    if (c == kNoConv && dms)
+        if (const std::vector<ConvRef> all = dmOrder(_ctx.store()); !all.empty())
+            c = all.front();
+    if (c != kNoConv)
+        open(c);
+}
+
+// What the sidebar lists, each at the width it was left at.
+void Shell::showSidebarMode(Sidebar::Mode m) {
+    static constexpr float kWidths[] = {kListW, kDmListW, kActivityListW};
+    if (m == _sidebar->mode())
+        return;
+    _listWidths[size_t(_sidebar->mode())] = _sidebar->currentStyle().w;
+    _sidebar->setMode(m);
+    const float left = _listWidths[size_t(m)];
+    _sidebar->style().width(left > 0 ? left : kWidths[size_t(m)]);
+}
+
+// After a burst of changes (a sync touches many conversations), once.
+void Shell::railNavSoon() {
+    if (_railNavTimer || !_railNav)
+        return;
+    _railNavTimer = _ctx.app.addTimer(50, false, [this] {
+        _railNavTimer = 0;
+        refreshRailNav();
+    });
+}
+
+// Which place shows, the counts, and which of them this workspace has (an
+// agent workspace has sessions, not DMs: none).
+void Shell::refreshRailNav() {
+    if (!_railNav)
+        return;
+    const auto caps = _ctx.backend().capabilities();
+    const bool on   = _signedIn && !_waiting && !caps.agentSessions;
+    showSidebarMode(
+        !on || (_activityPlace && !caps.activityView) ? Sidebar::Mode::Sections
+        : _activityPlace                              ? Sidebar::Mode::Activity
+        : _settings.sidebarDms                        ? Sidebar::Mode::Dms
+                                                      : Sidebar::Mode::Sections
+    );
+    _railNav->setVisible(on);
+    if (!on)
+        return;
+    const bool later    = pageOpen(Page::Saved);
+    const bool activity = _sidebar->mode() == Sidebar::Mode::Activity || pageOpen(Page::Activity);
+    const bool dms      = _sidebar->dmsShown();
+    const auto set      = [this](RailPlace at, bool shown, bool checked, int count) {
+        auto *i = static_cast<RailNavItem *>(_railItems[size_t(at)]);
+        i->setVisible(shown);
+        i->setChecked(checked);
+        i->setCount(count);
+    };
+    set(RailPlace::Home, true, !dms && !activity && !later, 0);
+    set(RailPlace::Dms, true, dms && !activity && !later, _sidebar->dmUnread());
+    set(RailPlace::Activity,
+        caps.activityView,
+        activity && !later,
+        int(_ctx.store().unreadActivity()));
+    set(RailPlace::Later, caps.messageReminders, later, 0);
+}
+
 // The rail as Settings::showRail says, but always there while the sidebar
 // (its footer's avatar menu brings the rail back) is not: signed out or
 // waiting, the rail is the only way to another workspace or a new one.
@@ -4510,6 +4894,7 @@ void Shell::updateRailVisible() {
 }
 
 void Shell::refreshRail() {
+    railNavSoon();
     // Without the accounts controller (the demo, tests) the rail shows the
     // Store's workspace alone while signed in.
     std::vector<std::string> keys;
@@ -4792,6 +5177,32 @@ void Shell::openBrowseDialog(int tab) {
               )
             : nullptr
     );
+}
+
+void Shell::openAddPeople(ConvRef conv) {
+    if (conv >= _ctx.store().conversationCount())
+        return;
+    const std::string id   = _ctx.store().conversation(conv).id;
+    const auto        left = showAddPeople(
+        _ctx,
+        _win,
+        _avatars,
+        searchConvLabel(_ctx.store, conv),
+        [this, id](const std::vector<model::UserRef> &people) {
+            const ConvRef      c     = _ctx.store().findConversation(id);
+            std::weak_ptr<int> alive = _agentAlive;
+            if (c != kNoConv)
+                _ctx.backend().addMembers(
+                    c, people, [this, alive](bool ok, const std::string &err) {
+                        if (!ok && !alive.expired())
+                            showError(err);
+                    }
+                );
+        }
+    );
+    _ctx.backend().loadMembers(conv, [left](std::vector<model::UserRef> in, const std::string &) {
+        left(in);
+    });
 }
 
 void Shell::openCreateChannel() {
@@ -5168,8 +5579,14 @@ plat::HitArea Shell::hitTest(plat::Point p) const {
     }
     return H::Client; // in a popup over the band (a menu, a card)
 #endif
-    if (_pinBtn && _pinBtn->windowRect().contains(pt))
-        return H::Client;
+    for (const View *v :
+         {static_cast<const View *>(_pinBtn),
+          static_cast<const View *>(_backBtn),
+          static_cast<const View *>(_forwardBtn),
+          static_cast<const View *>(_historyBtn),
+          static_cast<const View *>(_searchBar)})
+        if (v && v->windowRect().contains(pt))
+            return H::Client;
     if (_minBtn && _minBtn->windowRect().contains(pt))
         return H::MinimizeButton;
     if (_maxBtn && _maxBtn->windowRect().contains(pt))

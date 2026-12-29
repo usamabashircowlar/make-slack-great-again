@@ -31,6 +31,7 @@ const struct {
 } kBools[] = {
     {"useTray", &Settings::useTray},
     {"showRail", &Settings::showRail},
+    {"sidebarDms", &Settings::sidebarDms},
     {"use24h", &Settings::use24h},
     {"threadsInline", &Settings::threadsInline},
     {"linkPreviews", &Settings::linkPreviews},

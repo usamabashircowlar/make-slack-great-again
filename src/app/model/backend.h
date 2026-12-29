@@ -412,6 +412,7 @@ public:
         bool replyBroadcast   = false; // "Also send to channel" under the thread composer
         bool scheduledSend    = false; // the composer's schedule-send chevron
         bool memberList       = false; // the header's members button opens the list
+        bool addMembers       = false; // …and adds people to a channel (addMembers)
         bool threadsView      = false; // the sidebar's "Threads" entry
         bool activityView     = false; // the sidebar's "Activity" entry
         bool messageReminders = false; // "Saved messages" (while something is saved)
@@ -430,6 +431,7 @@ public:
         bool customSections   = false; // the sidebar's own sections (createSection…)
         bool vips             = false; // the sidebar's "VIP unreads" section
         bool groupDms         = false; // People's "New group DM" (openDmGroup)
+        bool searchFilters    = false; // from:, in:, dates and relevance in searches; file search
         bool workflows        = false; // featured/bookmarked workflows start (startWorkflow)
     };
     virtual Capabilities capabilities() const { return {}; }
@@ -584,6 +586,13 @@ public:
         (void)conv;
         if (done)
             done({}, {});
+    }
+    // Adds people to a channel (Capabilities::addMembers); the error is in
+    // words, for the banner.
+    virtual void addMembers(ConvRef conv, std::vector<UserRef> users, Done done) {
+        (void)conv, (void)users;
+        if (done)
+            done(false, "not supported");
     }
     // A GIF search service of the backend's own (the demo's stand-in GIPHY);
     // without one the composer's picker asks for a GIPHY key. An empty query
@@ -885,8 +894,10 @@ public:
     struct SearchHit {
         ConvRef     conv   = kNoConv;
         Ts          ts     = 0;
-        Ts          thread = 0; // non-zero: a reply in that thread
-        std::string text;       // the message's mrkdwn (it may not be loaded)
+        Ts          thread = 0;     // non-zero: a reply in that thread
+        std::string text;           // the message's mrkdwn (it may not be loaded)
+        UserRef     user = kNoUser; // who wrote it, where the service says
+        std::string author;         // …or the name it was posted under (a bot's)
     };
     // Messages containing `query` (case-insensitive), newest first. With
     // `onlyIn` set, only that conversation's messages: backends narrow the
@@ -894,6 +905,30 @@ public:
     virtual void search(
         std::string query, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef onlyIn = kNoConv
     );
+    // A search as the search panel asks for it (model/search_query.h makes
+    // one of the typed text). Days are local (base::localDay), both ends
+    // exclusive as Slack's after: and before: are; 0 = open.
+    enum class SearchSort : uint8_t { Relevant, Newest, Oldest };
+    struct SearchQuery {
+        std::string text; // words, phrases and the modifiers left to the service
+        ConvRef     in    = kNoConv;
+        UserRef     from  = kNoUser;
+        int64_t     after = 0, before = 0;
+        SearchSort  sort = SearchSort::Relevant;
+        int         page = 1;
+        // Something to look for (a conversation alone is only a place).
+        bool        any() const { return !text.empty() || from != kNoUser || after || before; }
+    };
+    struct SearchPage {
+        std::vector<SearchHit> hits;
+        int                    total    = 0; // matches in all, where the service says
+        int                    nextPage = 0; // 0 = the last page
+        std::string            error;        // "" on success
+    };
+    // Default: search(), its hits filtered and ordered here, in one page.
+    virtual void searchMessages(SearchQuery q, prim::Fn<void(SearchPage)> done);
+    // Files by name, title or content. Default: the names of the Store's.
+    virtual void searchFiles(SearchQuery q, prim::Fn<void(FilesPage)> done);
 
     // The sidebar's "Threads" page (Capabilities::threadsView):
     // the threads I follow, newest activity first. Copies,
@@ -918,6 +953,8 @@ public:
         if (done)
             done(false, {});
     }
+    // How far I have read a thread, as known now (0: not known).
+    virtual Ts   threadReadAt(ConvRef conv, Ts root) const { return (void)conv, (void)root, 0; }
     // My read cursor in a followed thread moves to ts (best effort).
     virtual void markThreadRead(ConvRef conv, Ts root, Ts ts) { (void)conv, (void)root, (void)ts; }
     // The Threads page's "Mark all as read": every followed thread with

@@ -377,6 +377,8 @@ auto metaOf(const Conversation &c) {
         c.name,
         c.topic,
         c.purpose,
+        c.creator,
+        c.created,
         c.kind,
         c.dmUser,
         c.members,
@@ -1634,16 +1636,34 @@ void Store::setTyping(ConvRef ref, UserRef u, Ts thread, bool on, int64_t sinceM
         return;
     auto      &list = _typing[ref];
     const auto it   = std::find_if(list.begin(), list.end(), [&](const Typing &t) {
-        return t.user == u && t.thread == thread;
+        return t.user == u && t.thread == thread && t.status.empty();
     });
     if (on && it != list.end() && it->sinceMs != sinceMs)
         it->sinceMs = sinceMs; // the same typer, a turn that began at another time
     else if (on == (it != list.end()))
         return; // no change: a refreshed indicator fires nothing
     else if (on)
-        list.push_back(Typing{u, thread, sinceMs});
+        list.push_back(Typing{u, thread, sinceMs, {}});
     else
         list.erase(it);
+    emit({ChangeKind::Typing, ref, thread});
+}
+
+void Store::setAppStatus(ConvRef ref, UserRef u, Ts thread, std::string status) {
+    if (ref >= _typing.size() || u == kNoUser)
+        return;
+    auto      &list = _typing[ref];
+    const auto it   = std::find_if(list.begin(), list.end(), [&](const Typing &t) {
+        return t.user == u && t.thread == thread && !t.status.empty();
+    });
+    if (it == list.end() ? status.empty() : it->status == status)
+        return;
+    if (status.empty())
+        list.erase(it);
+    else if (it == list.end())
+        list.push_back(Typing{u, thread, 0, std::move(status)});
+    else
+        it->status = std::move(status);
     emit({ChangeKind::Typing, ref, thread});
 }
 

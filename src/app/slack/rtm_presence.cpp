@@ -311,6 +311,7 @@ void RtmPresence::onText(const std::string &text) {
         t.find("\"user_change\"") == t.npos && t.find("\"user_status_changed\"") == t.npos &&
         t.find("\"view_opened\"") == t.npos &&
         t.find("\"workflow_execution_outcome_changed\"") == t.npos &&
+        t.find("\"ai_assistant_status\"") == t.npos && t.find("\"pref_change\"") == t.npos &&
         t.find("\"message\"") == t.npos)
         return;
     json::Document doc;
@@ -341,6 +342,16 @@ void RtmPresence::onText(const std::string &text) {
     }
     if (type == "user_change" || type == "user_status_changed") {
         if (auto fn = onUser)
+            fn(doc.root());
+        return;
+    }
+    if (type == "pref_change") {
+        if (auto fn = onPref)
+            fn(doc.root()["name"].str());
+        return;
+    }
+    if (type == "ai_assistant_status") {
+        if (auto fn = onAppStatus)
             fn(doc.root());
         return;
     }

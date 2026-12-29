@@ -75,7 +75,7 @@ ActivityPage::Row::Row(ActivityPage &page, size_t index) : _page(page), _index(i
     screens::Context   &ctx = page._ctx;
     const model::Store &st  = ctx.store;
     const Item         &it  = page._items[index];
-    setLook({C::None, C::SurfaceHover, C::SurfaceHover, C::None, 0});
+    setLook({C::None, C::SurfaceHover, C::SurfaceHover, C::FormHighlight, 0});
     setCursor(plat::Cursor::Hand);
     onClick = [this] { _page.activate(_index); };
 
@@ -161,8 +161,8 @@ void ActivityPage::Row::refreshLook() {
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
-ActivityPage::ActivityPage(screens::Context &ctx, Avatars &avatars)
-    : OverviewPage(ctx, avatars, tr("Activity")) {
+ActivityPage::ActivityPage(screens::Context &ctx, Avatars &avatars, bool column)
+    : OverviewPage(ctx, avatars, tr("Activity")), _column(column) {
     // The tabs go right under the title, in the conversation tabs' place
     // (their own divider replaces the title's).
     auto tabs = std::make_unique<TabStrip>();
@@ -188,12 +188,18 @@ ActivityPage::ActivityPage(screens::Context &ctx, Avatars &avatars)
     _unread = bar->add<ui::CheckBox>(tr("Unread only"));
     _unread->setFocusable(false);
     _unread->onChange = [this](bool on) { setUnreadOnly(on); };
+    View *const bar_  = bar.get();
     content->adopt(std::move(bar), 0);
 
     // One bordered card holds the rows (hairlines between them).
     _card = _list->add<View>();
-    _card->setBackground(C::Surface, 8);
-    _card->setBorder(C::Border);
+    if (_column) {
+        content->style().padding(0, 8, 0, 8).spacing(8);
+        bar_->style().padding(16, 0, 16, 0);
+    } else {
+        _card->setBackground(C::Surface, 8);
+        _card->setBorder(C::Border);
+    }
     _card->setClipChildren(true);
     _card->setVisible(false);
     _more = _list->add<Button>(tr("Show more"), Button::Kind::Secondary, Button::Form::Small);
@@ -221,6 +227,8 @@ void ActivityPage::setUnreadOnly(bool on) {
 }
 
 void ActivityPage::open() {
+    _seenUnread = _ctx.store().unreadActivity();
+    clearOpened();
     reload();
 }
 
@@ -312,6 +320,7 @@ void ActivityPage::addRows(size_t from) {
             _card->add<Separator>(false, C::Border);
         _rows.push_back(_card->add<Row>(*this, i));
     }
+    markOpened();
     _card->setVisible(!_items.empty());
     _more->setVisible(!_nextCursor.empty());
 }
@@ -319,6 +328,12 @@ void ActivityPage::addRows(size_t from) {
 // Names and avatars that arrive later (users resolved after the page
 // came) redraw the rows; presence and placeholders don't show in them.
 void ActivityPage::onChange(const model::Change &ch) {
+    if (_column && ch.kind == model::ChangeKind::Meta && ch.conv == model::kNoConv) {
+        const int now = _ctx.store().unreadActivity();
+        if (now > _seenUnread && visible())
+            refreshFirstPage();
+        _seenUnread = now;
+    }
     if (ch.kind == model::ChangeKind::Users && visible() && !_items.empty() &&
         _ctx.store().namedRevision() != _namedRev)
         rebuildSoon();
@@ -331,9 +346,55 @@ void ActivityPage::activate(size_t i) {
     if (it.unread) {
         _ctx.backend().setActivityRead(it, true);
         it.unread = false;
+        if (i < _rows.size())
+            _rows[i]->refreshLook();
     }
+    _openKey = it.key;
+    markOpened();
     if (onOpenMessage)
         onOpenMessage(it.conv, it.ts ? it.ts : it.thread, it.thread);
+}
+
+void ActivityPage::markOpened() {
+    for (size_t i = 0; i < _rows.size(); ++i)
+        _rows[i]->setChecked(!_openKey.empty() && _items[i].key == _openKey);
+}
+
+void ActivityPage::clearOpened() {
+    _openKey.clear();
+    markOpened();
+}
+
+void ActivityPage::refreshFirstPage() {
+    if (_loading)
+        return;
+    std::weak_ptr<int> alive = _alive;
+    _ctx.backend().loadActivity(
+        _filter,
+        _unreadOnly,
+        {},
+        [this, alive, gen = _generation](bool ok, model::Backend::ActivityFeed page) {
+            if (alive.expired() || gen != _generation || _loading || !ok)
+                return;
+            std::erase_if(page.items, [&](const Item &it) {
+                return it.conv >= _ctx.store().conversationCount();
+            });
+            bool same = page.items.size() == _items.size();
+            for (size_t i = 0; same && i < _items.size(); ++i)
+                same = page.items[i].key == _items[i].key &&
+                       page.items[i].unread == _items[i].unread &&
+                       page.items[i].count == _items[i].count;
+            if (same)
+                return;
+            const float y = _scroll->scrollOffset();
+            _items        = std::move(page.items);
+            _nextCursor   = std::move(page.nextCursor);
+            rebuild();
+            if (!_items.empty())
+                setStatus({});
+            _scroll->scrollTo(y);
+        }
+    );
 }
 
 void ActivityPage::toggleRead(size_t i) {

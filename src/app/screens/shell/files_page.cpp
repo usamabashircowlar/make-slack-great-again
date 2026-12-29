@@ -59,7 +59,8 @@ private:
 
 class FilesPage::Row final : public Clickable {
 public:
-    Row(FilesPage &page, size_t index, const model::SharedFile &sf, std::string sub) {
+    Row(FilesPage &page, size_t index, const model::SharedFile &sf, std::string sub)
+        : _canGo(!page._loader) {
         setRole(Role::Button);
         setLook({C::None, C::FormHighlight, C::FormHighlight, C::None, 8});
         style().row().padding(12, 8, 12, 8).spacing(12).items(Align::Center).noShrink();
@@ -101,13 +102,14 @@ public:
             refreshHover();
         return taken;
     }
-    void        refreshHover() { _goTo->setVisible(hovered()); }
+    void        refreshHover() { _goTo->setVisible(_canGo && hovered()); }
     std::string accessibleName() const override { return _name->text(); }
     std::string text() const { return _name->text() + "\n" + _sub->text(); }
 
 private:
     Label  *_name = nullptr, *_sub = nullptr;
     Button *_goTo = nullptr;
+    bool    _canGo;
 };
 
 FilesPage::FilesPage(screens::Context &ctx) : _ctx(ctx) {
@@ -146,6 +148,13 @@ void FilesPage::open(model::ConvRef conv) {
     load(1);
 }
 
+void FilesPage::show(Loader loader, std::string emptyText) {
+    clear();
+    _loader    = std::move(loader);
+    _emptyText = std::move(emptyText);
+    load(1);
+}
+
 void FilesPage::clear() {
     ++_seq;
     ++_jumpSeq;
@@ -153,6 +162,7 @@ void FilesPage::clear() {
     _rows.clear();
     _files.clear();
     _conv     = model::kNoConv;
+    _loader   = {};
     _nextPage = 0;
     _loading  = false;
     setStatus({});
@@ -162,11 +172,11 @@ void FilesPage::load(int page) {
     _loading = true;
     if (_files.empty())
         setStatus(tr("Loading\xE2\x80\xA6"));
-    const uint64_t       seq   = ++_seq;
-    std::weak_ptr<bool>  alive = _alive;
-    const model::ConvRef conv  = _conv;
-    _ctx.backend().loadConversationFiles(
-        conv, page, [this, alive, seq, page](model::Backend::FilesPage answer) {
+    const uint64_t                            seq   = ++_seq;
+    std::weak_ptr<bool>                       alive = _alive;
+    const model::ConvRef                      conv  = _conv;
+    prim::Fn<void(model::Backend::FilesPage)> done =
+        [this, alive, seq, page](model::Backend::FilesPage answer) {
             if (alive.expired() || seq != _seq)
                 return;
             _loading = false;
@@ -194,12 +204,16 @@ void FilesPage::load(int page) {
             _nextPage = answer.nextPage;
             addRows(from);
             setStatus(
-                _files.empty() ? std::string(tr("No files have been shared here yet."))
-                               : std::string()
+                !_files.empty()       ? std::string()
+                : !_emptyText.empty() ? _emptyText
+                                      : std::string(tr("No files have been shared here yet."))
             );
             loadMoreSoon(); // a short page may not fill the view
-        }
-    );
+        };
+    if (_loader)
+        _loader(page, std::move(done));
+    else
+        _ctx.backend().loadConversationFiles(conv, page, std::move(done));
 }
 
 void FilesPage::addRows(size_t from) {
@@ -208,7 +222,7 @@ void FilesPage::addRows(size_t from) {
 }
 
 void FilesPage::loadMore() {
-    if (_loading || _nextPage <= 0 || _conv == model::kNoConv)
+    if (_loading || _nextPage <= 0 || !hasSource())
         return;
     load(_nextPage);
 }
@@ -237,6 +251,8 @@ void FilesPage::setStatus(std::string text) {
     _statusText = std::move(text);
     _status->setText(_statusText);
     _status->setVisible(!_statusText.empty());
+    if (onRowsChanged)
+        onRowsChanged();
 }
 
 std::string FilesPage::subline(const model::SharedFile &f) const {

@@ -9,6 +9,7 @@
 #include "base/file.h"
 #include "base/json.h"
 #include "base/process.h"
+#include "base/time.h"
 #include "base/str.h"
 #include "support/test.h"
 #include "net/net.h"
@@ -887,33 +888,152 @@ TEST("slack write: an upload of files that can't be read fails, and nothing is s
     CHECK(Log().count("files.getUploadURLExternal") == 0);
 }
 
-TEST("slack write: search maps channel, ts and thread; unknown channels are skipped") {
+TEST("slack write: search maps channel, ts, thread and author; an unjoined channel is added") {
     if (!haveServer())
         return;
     Env e;
     script(
         "search.messages",
-        R"([{"ok":true,"messages":{"matches":[
-            {"channel":{"id":"C1"},"ts":"1700000001.000200","permalink":"https://x/p1"},
+        R"([{"ok":true,"messages":{"total":95,"paging":{"count":40,"total":95,"page":1,"pages":3},
+            "matches":[
+            {"channel":{"id":"C1"},"ts":"1700000001.000200","permalink":"https://x/p1",
+             "user":"U2","username":"someone","text":"hello"},
             {"channel":{"id":"D1"},"ts":"1700000002.000300",
              "permalink":"https://x/archives/D1/p1700000002000300?thread_ts=1700000000.000100&cid=D1"},
-            {"channel":{"id":"C404"},"ts":"1700000003.000400"}]}}])"
+            {"channel":{"id":"C404"},"ts":"1700000003.000400"},
+            {"channel":{"id":"C77","name":"elsewhere","is_private":false},"ts":"1700000004.000500",
+             "username":"Deploys","text":"","attachments":[{"text":"build passed"}]},
+            {"channel":{"id":"G88","name":"secret","is_private":true},"ts":"1700000005.000600"}]}}])"
     );
-    std::vector<model::Backend::SearchHit> hits;
-    bool                                   got = false;
-    e.be->search("hello world", [&](std::vector<model::Backend::SearchHit> h) {
-        hits = std::move(h);
+    model::Backend::SearchPage  page;
+    bool                        got = false;
+    model::Backend::SearchQuery query;
+    query.text = "hello world";
+    e.be->searchMessages(query, [&](model::Backend::SearchPage p) {
+        page = std::move(p);
         got  = true;
     });
     REQUIRE(pumpUntil([&] { return got; }));
-    REQUIRE(hits.size() == 2);
+    CHECK_STR(page.error, "");
+    CHECK(page.total == 95);
+    CHECK(page.nextPage == 2);
+    const auto &hits = page.hits;
+    REQUIRE(hits.size() == 3); // C404 has no name, G88 is private: skipped
     CHECK(hits[0].conv == e.general && hits[0].ts == model::parseTs("1700000001.000200"));
     CHECK(hits[0].thread == 0);
+    CHECK(hits[0].user == e.store.findUser("U2"));
     CHECK(hits[1].conv == e.dm && hits[1].thread == model::parseTs("1700000000.000100"));
+    CHECK_STR(e.store.conversation(hits[2].conv).name, "elsewhere");
+    CHECK_FALSE(e.store.conversation(hits[2].conv).member);
+    CHECK_STR(hits[2].author, "Deploys");
+    CHECK_STR(hits[2].text, "build passed");
     const Log   log;
     json::Value q = log.get("search.messages")["form"];
     CHECK_STR(q["query"].str(), "hello world");
-    CHECK_STR(q["sort"].str(), "timestamp");
+    CHECK_STR(q["sort"].str(), "score");
+    CHECK_STR(q["page"].str(), "1");
+}
+
+TEST("slack write: search filters go by id; the order, the page and a refusal come through") {
+    if (!haveServer())
+        return;
+    Env e;
+    script("search.messages", R"([{"ok":false,"error":"ratelimited_test"}])");
+    model::Backend::SearchPage  page;
+    bool                        got = false;
+    model::Backend::SearchQuery query;
+    query.text     = "budget has:link";
+    query.from     = e.store.internUser("U2");
+    query.in       = e.dm;
+    query.after    = base::daysFromCivil(2026, 3, 5);
+    query.before   = base::daysFromCivil(2026, 12, 25);
+    query.sort     = model::Backend::SearchSort::Oldest;
+    query.page     = 3;
+    const auto run = [&] {
+        got = false;
+        e.be->searchMessages(query, [&](model::Backend::SearchPage p) {
+            page = std::move(p);
+            got  = true;
+        });
+        return pumpUntil([&] { return got; });
+    };
+    REQUIRE(run());
+    CHECK_STR(page.error, "ratelimited_test"); // not "nothing found"
+    {
+        const Log         log;
+        json::Value       q    = log.get("search.messages")["form"];
+        const std::string peer = e.store.user(e.store.conversation(e.dm).dmUser).id;
+        CHECK_STR(
+            q["query"].str(),
+            "budget has:link from:<@U2> in:<@" + peer + "> after:2026-03-05 before:2026-12-25"
+        );
+        CHECK_STR(q["sort"].str(), "timestamp");
+        CHECK_STR(q["sort_dir"].str(), "asc");
+        CHECK_STR(q["page"].str(), "3");
+    }
+    // Files: the same query, their own answer.
+    script(
+        "search.files",
+        R"([{"ok":true,"files":{"total":1,"paging":{"pages":1},"matches":[
+            {"id":"F1","name":"budget.pdf","user":"U2","created":1700000000}]}}])"
+    );
+    model::Backend::FilesPage files;
+    got        = false;
+    query      = {};
+    query.text = "budget";
+    query.in   = e.general;
+    e.be->searchFiles(query, [&](model::Backend::FilesPage p) {
+        files = std::move(p);
+        got   = true;
+    });
+    REQUIRE(pumpUntil([&] { return got; }));
+    REQUIRE(files.files.size() == 1);
+    CHECK_STR(files.files[0].file.name, "budget.pdf");
+    CHECK(files.nextPage == 0);
+    const Log log;
+    CHECK_STR(log.get("search.files")["form"]["query"].str(), "budget in:<#C1>");
+}
+
+TEST("slack write: people are added to a channel; who couldn't be, and why") {
+    if (!haveServer())
+        return;
+    Env                               e;
+    const std::vector<model::UserRef> two{e.store.internUser("U2"), e.store.internUser("U3")};
+    bool                              got = false, ok = false;
+    std::string                       err;
+    const auto                        add = [&] {
+        got = false;
+        e.be->addMembers(e.general, two, [&](bool o, const std::string &why) {
+            got = true;
+            ok  = o;
+            err = why;
+        });
+        return pumpUntil([&] { return got; });
+    };
+    script("conversations.invite", R"([
+        {"ok":true,"channel":{"id":"C1"}},
+        {"ok":false,"error":"already_in_channel","errors":[{"user":"U2","ok":false,"error":"already_in_channel"}]},
+        {"ok":false,"error":"cant_invite","errors":[{"user":"U3","ok":false,"error":"cant_invite"}]},
+        {"ok":false,"error":"not_in_channel"}])");
+    REQUIRE(add());
+    CHECK(ok);
+    {
+        const Log         log;
+        const json::Value form = log.get("conversations.invite")["form"];
+        CHECK_STR(form["channel"].str(), "C1");
+        CHECK_STR(form["users"].str(), "U2,U3");
+    }
+    REQUIRE(add());
+    CHECK(ok); // in it already: nothing went wrong
+    REQUIRE(add());
+    CHECK_FALSE(ok);
+    CHECK_STR(
+        err,
+        "1 of 2 people couldn't be added: You don't have permission to add people to this channel."
+    );
+    REQUIRE(add());
+    CHECK_FALSE(ok);
+    CHECK_STR(err, "Join the channel first, then add people.");
 }
 
 TEST("slack write: save and remind use saved.*; a rejection rolls back") {

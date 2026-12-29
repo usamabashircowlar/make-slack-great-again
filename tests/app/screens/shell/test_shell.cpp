@@ -33,6 +33,7 @@
 #include "screens/shell/files_page.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
+#include "screens/shell/dm_list.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/saved_page.h"
 #include "screens/shell/sidebar_footer.h"
@@ -4041,7 +4042,7 @@ TEST("activity page: the sidebar entry opens the feed, newest first; the tabs fi
     using Kind = model::Backend::ActivityItem::Kind;
     Harness h;
     REQUIRE(h.backend.capabilities().activityView);
-    h.sh->sidebar().onActivity(); // the entry's click
+    h.sh->showPage(shell::Shell::Page::Activity);
     CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
     CHECK(h.sh->sidebar().selectedNav() == shell::Sidebar::Nav::Activity);
     CHECK(h.sh->sidebar().selected() == kNoConv);
@@ -4122,16 +4123,15 @@ TEST("activity page: an item opens its message or its thread and is read") {
     waitForActivity(page);
     const size_t th = firstOf(page, Kind::Thread);
     REQUIRE(th != SIZE_MAX);
-    const ConvRef thConv = page.item(th).conv;
-    const Ts      root   = page.item(th).thread;
+    const Ts root = page.item(th).thread;
 #ifdef MSGA_HAVE_MESSAGES
     const Ts reply = page.item(th).ts;
 #endif
     const auto key = page.item(th).key;
     page.activate(th);
-    CHECK(h.sh->current() == thConv);
     CHECK(h.sh->threadOpen());
 #ifdef MSGA_HAVE_MESSAGES
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Activity)); // beside it
     auto &list = static_cast<screens::ThreadPanel *>(h.sh->threadPanel())->list();
     CHECK(until([&] { return showsJump(list, reply); }));
 #endif
@@ -4174,9 +4174,39 @@ TEST("history: back and forward step through the Activity page (issue #127)") {
     CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
 }
 
+#ifdef MSGA_HAVE_MESSAGES
+TEST("activity page: a thread item opens beside the page, which stays") {
+    Harness h;
+    h.sh->showPage(shell::Shell::Page::Activity);
+    shell::ActivityPage &page = *h.sh->activityPage();
+    waitForActivity(page);
+    size_t at = 0;
+    while (at < page.itemCount() && !page.item(at).thread)
+        ++at;
+    REQUIRE(at < page.itemCount());
+    page.activate(at);
+    pump();
+    CHECK(h.sh->threadOpen());
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
+    CHECK(page.row(at).checked());
+    auto &list = static_cast<screens::ThreadPanel *>(h.sh->threadPanel())->list();
+    CHECK(list.threadRoot() == page.item(at).thread);
+    CHECK(h.sh->threadPanel()->width() > page.width()); // most of the room
+    h.sh->closeThread();
+    pump();
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Activity));
+    CHECK_FALSE(page.row(at).checked());
+    page.activate(at);
+    pump();
+    h.sh->open(h.conv("C0ENG")); // elsewhere: the thread goes with the page
+    CHECK_FALSE(h.sh->threadOpen());
+    CHECK_FALSE(h.sh->pageOpen(shell::Shell::Page::Activity));
+}
+#endif
+
 TEST("activity page: a presence change keeps the rows; a new name redraws them") {
     Harness h;
-    h.sh->sidebar().onActivity();
+    h.sh->showPage(shell::Shell::Page::Activity);
     shell::ActivityPage &page = *h.sh->activityPage();
     waitForActivity(page);
     REQUIRE(page.itemCount() > 0);
@@ -7359,6 +7389,93 @@ TEST("notifications: the titles and gates — level, mutes, replies to unloaded 
     (void)dm;
 }
 
+TEST("notifications: history loaded for a DM's preview is silent, what is new since is not") {
+    TwoWorkspaces w;
+    Store        &a     = w.a;
+    const ConvRef jonas = a.findConversation("D0JONAS");
+    REQUIRE(jonas != kNoConv);
+    const int64_t        now = base::nowSecs();
+    std::vector<Message> page;
+    w.fa.onLoadHistory = [&](ConvRef c, Ts, model::Backend::Done done) {
+        if (c == jonas && !page.empty())
+            a.addPage(c, std::move(page));
+        page.clear();
+        done(true, {});
+    };
+    const auto add = [&](int64_t secs, const char *text) {
+        Message m;
+        m.ts   = secs * 1000000;
+        m.user = a.findUser("U0JONAS");
+        m.text = text;
+        page.push_back(std::move(m));
+    };
+    const auto newer = [&](int64_t secs) { // the server says there is more
+        a.updateConversation(jonas, [&](Conversation &c) {
+            c.latest = secs * 1000000;
+            c.unread = 1;
+        });
+    };
+    const uint64_t before = lastNotification(nullptr);
+    add(now - 7200, "unread since before msga started");
+    add(now - 3600, "this too");
+    newer(now - 3600);
+    w.sh->goToPlace(shell::Shell::RailPlace::Dms);
+    REQUIRE(until([&] { return a.conversation(jonas).messages.back().text == "this too"; }));
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    add(now + 60, "just now");
+    newer(now + 60);
+    REQUIRE(until([&] { return a.conversation(jonas).messages.back().text == "just now"; }));
+    pump();
+    plat::TestHooks::NotificationProbe n;
+    CHECK(lastNotification(&n) > before);
+    CHECK_STR(n.body, "just now");
+}
+
+TEST("notifications: a message read already, here or elsewhere, is not news") {
+    TwoWorkspaces  w;
+    const ConvRef  dm     = w.a.findConversation("D0MIRA");
+    const Ts       ts     = w.a.conversation(dm).latest + 1000;
+    const uint64_t before = lastNotification(nullptr);
+    w.a.updateConversation(dm, [&](Conversation &c) { c.lastRead = ts; });
+    w.post(w.a, "D0MIRA", "read on the phone");
+    pump();
+    CHECK(lastNotification(nullptr) == before);
+    w.post(w.a, "D0MIRA", "not read");
+    pump();
+    CHECK(lastNotification(nullptr) > before);
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("notifications: the thread open beside the Activity page is silent, a closed one is not") {
+    TwoWorkspaces w;
+    w.sh->showPage(shell::Shell::Page::Activity);
+    const ConvRef eng  = w.a.findConversation("C0ENG");
+    const Ts      root = w.a.conversation(eng).messages.back().ts;
+    w.fa.followedRoot  = root;
+    w.sh->openThreadBeside(eng, root, root);
+    pump();
+    const auto reply = [&](int i) {
+        std::vector<Message> page;
+        Message              m;
+        m.ts       = root + i * 1000000;
+        m.threadTs = root;
+        m.user     = w.a.findUser("U0MIRA");
+        m.text     = "reply";
+        page.push_back(std::move(m));
+        w.a.addPage(eng, std::move(page));
+        pump();
+    };
+    REQUIRE(w.win->isActive());
+    const uint64_t before = lastNotification(nullptr);
+    reply(1);
+    CHECK(lastNotification(nullptr) == before);
+    w.sh->closeThread();
+    reply(2);
+    CHECK(lastNotification(nullptr) > before);
+}
+#endif
+
 // Issue #151: reading a conversation (here or on another client: a Meta
 // with the cursor moved) or a thread takes its notifications back from the
 // OS; other conversations' and threads' stay, and so do the unread ones.
@@ -7778,10 +7895,13 @@ TEST("title bar: controls take their presses, empty space drags the window") {
     pump();
     CHECK(hd.search()->enabled());
 #else
-    // The 22 px strip above the header: caption, but for its own buttons.
-    CHECK(search.y > 22);
+    // The strip above the header: caption, but for its own buttons and the
+    // search bar.
+    CHECK(search.y > 40);
     CHECK(at(search) == H::Client);
-    CHECK(at({400, 11}) == H::Caption);
+    CHECK(at({20, 20}) == H::Caption);
+    CHECK(at(centre(h.sh->searchBar())) == H::Client);
+    CHECK(at(centre(h.sh->backButton())) == H::Client);
 #endif
 }
 
@@ -7859,4 +7979,195 @@ TEST("language: the system's is offered once, a picked one offers the restart") 
     }
     base::test::unsetEnv("LANG");
     base::test::removeTree(dir);
+}
+
+// ── The rail's places and the Direct messages view ──────────────────────────
+
+TEST("rail places: DMs swaps the sidebar's list, a row opens its chat, Home brings the rest back") {
+    using P = shell::Shell::RailPlace;
+    Harness h;
+    h.sh->refreshRailNav();
+    shell::Sidebar &sb = h.sh->sidebar();
+    REQUIRE(h.sh->railItem(P::Dms) != nullptr);
+    CHECK(h.sh->railItem(P::Home)->checked());
+    h.sh->railItem(P::Dms)->onClick();
+    pump();
+    REQUIRE(sb.dmsShown());
+    CHECK(h.settings.sidebarDms); // the next start opens on it
+    CHECK(h.sh->railItem(P::Dms)->checked() && !h.sh->railItem(P::Home)->checked());
+    const auto shown = sb.dms().shown();
+    REQUIRE(shown.size() > 1);
+    const auto last = [&](ConvRef c) { return h.store.conversation(c).latest; };
+    for (size_t i = 1; i < shown.size(); ++i)
+        CHECK(last(shown[i - 1]) >= last(shown[i]));
+    for (const ConvRef c : shown)
+        CHECK(h.store.conversation(c).isDirect());
+    h.ctx.openConversation(shown[1]);
+    pump();
+    CHECK(h.sh->current() == shown[1]);
+    CHECK(sb.dmsShown());
+    h.sh->railItem(P::Later)->onClick();
+    pump();
+    CHECK(h.sh->pageOpen(shell::Shell::Page::Saved));
+    CHECK(h.sh->railItem(P::Later)->checked() && !h.sh->railItem(P::Dms)->checked());
+    h.sh->railItem(P::Home)->onClick(); // from a page: the last chat again
+    pump();
+    CHECK_FALSE(sb.dmsShown());
+    CHECK(h.sh->current() == shown[1]);
+    CHECK_FALSE(h.sh->pageOpen(shell::Shell::Page::Saved));
+}
+
+TEST("dm list: previews follow new messages; the field and Unreads narrow it") {
+    Harness h;
+    h.sh->goToPlace(shell::Shell::RailPlace::Dms);
+    pump();
+    shell::DmList &dms  = h.sh->sidebar().dms();
+    const ConvRef  mira = h.conv("D0MIRA");
+    Message        m;
+    m.ts   = std::max(h.store.conversation(mira).latest, base::nowSecs() * 1000000) + 1000000;
+    m.user = h.store.me;
+    m.text = "a *fresh* note";
+    h.store.addMessage(mira, std::move(m));
+    REQUIRE(until([&] { return !dms.shown().empty() && dms.shown()[0] == mira; }));
+    REQUIRE(until([&] { return dms.rowText(0).find("a fresh note") != std::string::npos; }));
+    CHECK(dms.rowText(0).find("You: a fresh note") != std::string::npos);
+    dms.field().setText("mira");
+    REQUIRE(!dms.shown().empty());
+    for (const ConvRef c : dms.shown())
+        CHECK(h.store.displayName(c).find("Mira") != std::string::npos);
+    dms.field().setText("nobody like this");
+    CHECK(dms.shown().empty());
+    dms.field().clear();
+    dms.setUnreadsOnly(true);
+    for (const ConvRef c : dms.shown())
+        CHECK(h.store.conversation(c).unread > 0 || c == h.sh->current());
+}
+
+TEST("dm list: the time of a last message") {
+    const int64_t noon = base::fromLocal(2026, 3, 18, 12, 0);
+    CHECK_STR(shell::dmTime(noon - 5, noon), "now");
+    CHECK_STR(shell::dmTime(noon - 6 * 60, noon), "6 min");
+    CHECK_STR(shell::dmTime(noon - 3 * 3600, noon), base::formatTime(noon - 3 * 3600));
+    CHECK_STR(shell::dmTime(noon - 86400, noon), "Yesterday");
+}
+
+#ifdef MSGA_HAVE_MESSAGES
+TEST("rail places: Activity is a list of its own; what is picked opens beside it") {
+    using P    = shell::Shell::RailPlace;
+    using Mode = shell::Sidebar::Mode;
+    Harness h;
+    h.sh->open(h.conv("C0ENG"));
+    h.sh->goToPlace(P::Dms);
+    shell::Sidebar &sb = h.sh->sidebar();
+    h.sh->railItem(P::Activity)->onClick();
+    pump();
+    CHECK(sb.mode() == Mode::Activity); // not the DMs with a page over the chat
+    CHECK(h.sh->railItem(P::Activity)->checked() && !h.sh->railItem(P::Dms)->checked());
+    CHECK_FALSE(h.sh->pageOpen(shell::Shell::Page::Activity));
+    CHECK(h.sh->current() == h.conv("C0ENG")); // the chat stays
+    shell::ActivityPage &list = sb.activity();
+    waitForActivity(list);
+    // A DM: its chat.
+    const size_t dm = firstOf(list, model::Backend::ActivityItem::Kind::Dm);
+    REQUIRE(dm != SIZE_MAX);
+    list.activate(dm);
+    pump();
+    CHECK(h.sh->current() == list.item(dm).conv);
+    CHECK(sb.mode() == Mode::Activity);
+    CHECK(list.row(dm).checked());
+    // A thread: over the whole pane, its conversation under it.
+    size_t th = 0;
+    while (th < list.itemCount() && !list.item(th).thread)
+        ++th;
+    REQUIRE(th < list.itemCount());
+    list.activate(th);
+    pump();
+    CHECK(h.sh->threadOpen());
+    CHECK_FALSE(
+        h.sh->messagesView()->parent()->parent()->visible() && h.sh->threadPanel()->width() < 500
+    );
+    CHECK(list.row(th).checked() && !list.row(dm).checked());
+    // DMs again: the list it was, the choice kept for the next start.
+    h.sh->railItem(P::Dms)->onClick();
+    pump();
+    CHECK(sb.mode() == Mode::Dms);
+    CHECK(h.settings.sidebarDms);
+}
+#endif
+
+TEST("details: a click on the name opens them; notifications, members, maker and leaving") {
+    Harness       h;
+    const ConvRef eng = h.conv("C0ENG");
+    h.sh->open(eng);
+    h.store.updateConversation(eng, [&](Conversation &c) {
+        c.creator = h.store.findUser("U0MIRA");
+        c.created = base::fromLocal(2022, 3, 9, 12, 0);
+    });
+    pump();
+    auto *name = static_cast<ui::Clickable *>(h.sh->header().title()->parent());
+    name->onClick();
+    pump();
+    REQUIRE(h.sh->detailsOpen());
+    shell::ChannelDetails &d = *h.sh->details();
+    CHECK(d.conv() == eng);
+    CHECK_STR(d.createdText(), "Created by Mira Okafor on March 9, 2022");
+    h.backend.setMuted(eng, true);
+    pump(20);
+    CHECK_STR(d.notifyButton()->label(), "Notifications: Muted");
+    d.notifyButton()->onClick();
+    pump();
+    auto *menu = static_cast<ui::Menu *>(h.win->topPopup());
+    REQUIRE(menu != nullptr);
+    menu->close();
+    pump();
+    // Leaving asks first.
+    d.leaveButton()->onClick();
+    pump();
+    auto *ask = static_cast<ui::Dialog *>(h.win->topPopup());
+    REQUIRE(ask != nullptr);
+    CHECK(h.store.conversation(eng).member);
+    ask->accept();
+    pump();
+    CHECK_FALSE(h.store.conversation(eng).member);
+    // Again: it closes. A person's name: their profile, no panel.
+    h.sh->open(h.conv("C0DESIGN"));
+    pump();
+    if (h.sh->detailsOpen())
+        name->onClick();
+    CHECK_FALSE(h.sh->detailsOpen());
+    h.sh->open(h.conv("D0MIRA"));
+    pump();
+    name->onClick();
+    CHECK_FALSE(h.sh->detailsOpen());
+}
+
+TEST("details: Add people offers those not in the channel, and adds who is picked") {
+    Harness       h;
+    const ConvRef eng = h.conv("C0ENG");
+    h.sh->open(eng);
+    // Everyone but Lena is in it.
+    const model::UserRef lena = h.store.findUser("U0LENA");
+    REQUIRE(lena != kNoUser);
+    h.store.updateConversation(eng, [&](Conversation &c) {
+        for (model::UserRef u = 0; u < h.store.userCount(); ++u)
+            if (u != lena)
+                c.members.push_back(u);
+    });
+    h.sh->openDetails(eng);
+    pump();
+    h.sh->details()->addButton()->onClick();
+    pump(60);
+    auto *dlg = static_cast<ui::Dialog *>(h.win->topPopup());
+    REQUIRE(dlg != nullptr);
+    typeInto(*h.win, "a"); // everyone's name has one, but only Lena is offered
+    press(*h.win, plat::Key::Down);
+    press(*h.win, plat::Key::Enter);
+    pump();
+    auto *add = static_cast<ui::Button *>(findNamed(dlg, "Add"));
+    REQUIRE(add != nullptr);
+    REQUIRE(add->enabled());
+    add->onClick();
+    pump();
+    REQUIRE(h.backend.added.size() == 1);
+    CHECK(h.backend.added[0] == lena);
 }

@@ -88,6 +88,11 @@ public:
     // A user_change or user_status_changed frame, whole: a profile or
     // status edited anywhere (the only push a session workspace gets for it).
     prim::Fn<void(const json::Value &frame)>         onUser;
+    // My preferences changed on some client (pref_change): this one's name.
+    prim::Fn<void(std::string_view name)>            onPref;
+    // An ai_assistant_status frame, whole: an app at work on a thread (what
+    // its assistant.threads.setStatus looks like to a client).
+    prim::Fn<void(const json::Value &frame)>         onAppStatus;
     // A message event arrived on this channel id: not applied here — the
     // backend polls the conversation at once instead of waiting for the
     // next tick (delivery stays with the polling).

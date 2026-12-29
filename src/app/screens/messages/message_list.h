@@ -144,12 +144,13 @@ public:
     ui::VirtualList &list() { return *_list; }
 
     // ── Introspection (tests, the shell's debug overlay) ───────────────────
-    enum class ItemKind : uint8_t { Message, Day, System, Divider };
+    enum class ItemKind : uint8_t { Message, Day, System, Divider, New };
     struct Item {
-        Ts       ts      = 0; // Message/System: the message; Day: its first message
+        Ts       ts      = 0; // Message/System: the message; Day, New: its first message
         int64_t  day     = 0; // local calendar day (base::localDay)
         ItemKind kind    = ItemKind::Message;
         bool     grouped = false; // continues the previous message's group
+        bool     isNew   = false; // Divider: the "New" line too (every reply is)
     };
     const std::vector<Item> &items() const { return _items; }
     std::string              itemLabel(size_t i) const; // Day: "Today"; Divider: "3 replies"
@@ -334,6 +335,7 @@ private:
     void        hideToolbar();
     void        toolbarChanged(Ts ts);
     int         itemIndex(Ts ts) const;
+    void        setNewFrom(Ts cursor); // moves or drops the "New" line
     void        saveAnchor();
     bool        applyOpenTarget();
     void        rowChanged(Ts ts);
@@ -427,6 +429,12 @@ private:
     std::vector<SavedAnchor>    _anchors;
     SavedAnchor                 _openAnchor;
     Ts                          _openLastRead   = 0;
+    // The "New" line: over the first message by someone else after this
+    // read cursor, which is taken as the chat or thread opens and as the
+    // reading stops (0: no line). What arrives under the reader's eyes gets
+    // none.
+    Ts                          _newFrom        = 0;
+    bool                        _hasNewLine     = false; // it is among _items
     bool                        _openPending    = false;
     bool                        _reading        = true;
     // Inline threads, dismissed previews, folded images, expanded cards.

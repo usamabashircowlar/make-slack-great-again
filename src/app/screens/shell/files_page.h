@@ -8,6 +8,7 @@
 #pragma once
 
 #include "screens/common/context.h"
+#include "prim/fn.h"
 #include "ui/ui.h"
 
 #include <cstdint>
@@ -26,6 +27,11 @@ public:
     // stays until it answers when it is the same conversation).
     void open(model::ConvRef conv);
     void clear();
+    // Another source than a conversation (the search's Files tab): show()
+    // clears the list and asks it for page 1. Rows have no "Go to message".
+    using Loader = prim::Fn<void(int page, prim::Fn<void(model::Backend::FilesPage)> done)>;
+    void             show(Loader loader, std::string emptyText);
+    prim::Fn<void()> onRowsChanged; // the content's height is another
 
     // Tests: what the page shows.
     size_t             rowCount() const { return _files.size(); }
@@ -41,6 +47,7 @@ public:
 
 private:
     class Row;
+    bool        hasSource() const { return _loader || _conv != model::kNoConv; }
     void        load(int page);
     void        addRows(size_t from);
     void        setStatus(std::string text);
@@ -53,7 +60,8 @@ private:
     ui::Label                     *_status = nullptr;
     std::vector<model::SharedFile> _files;
     std::vector<Row *>             _rows;
-    std::string                    _statusText;
+    std::string                    _statusText, _emptyText;
+    Loader                         _loader;
     model::ConvRef                 _conv     = model::kNoConv;
     int                            _nextPage = 0; // 0 = no more
     uint64_t                       _seq      = 0; // invalidates answers for an earlier open

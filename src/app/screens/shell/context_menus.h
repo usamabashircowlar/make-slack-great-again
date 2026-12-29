@@ -107,13 +107,16 @@ public:
     void                      run(int id, uint32_t target);
     void                      runTeammate(int id, const std::string &role);
 
-    void showChat(model::ConvRef c, ui::PointF at);
-    void showWorkspace(ui::PointF at);
-    void showWorkspace(const Workspace &w, ui::PointF at);
-    void showSessions(ui::PointF at);
-    void showTeammate(const std::string &role, ui::PointF at);
+    void        showChat(model::ConvRef c, ui::PointF at);
+    // A channel's notification choices alone, under `anchor`; which is on.
+    void        showNotify(model::ConvRef c, ui::RectF anchor);
+    std::string notifyText(model::ConvRef c) const;
+    void        showWorkspace(ui::PointF at);
+    void        showWorkspace(const Workspace &w, ui::PointF at);
+    void        showSessions(ui::PointF at);
+    void        showTeammate(const std::string &role, ui::PointF at);
     // onSort: a sort item was picked (the new sort).
-    void showSection(
+    void        showSection(
         const std::string          &section,
         SectionSort                 sort,
         ui::PointF                  at,

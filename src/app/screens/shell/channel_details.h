@@ -39,6 +39,16 @@ public:
     ui::View      *tabStop() const;
 
     prim::Fn<void()>                           onClose;
+    // The channel's notifications in words ("Muted"), and what the buttons
+    // under its name and "Leave channel" do (the rect: where to open).
+    prim::Fn<std::string(model::ConvRef)>      notifyText;
+    prim::Fn<void(model::ConvRef, ui::RectF)>  onNotify, onMembers;
+    prim::Fn<void(model::ConvRef)>             onLeave, onAddPeople;
+    ui::Button                                *addButton() const { return _addBtn; }
+    ui::Button                                *notifyButton() const { return _notify; }
+    ui::Button                                *membersButton() const { return _membersBtn; }
+    ui::Button                                *leaveButton() const { return _leave; }
+    const std::string                         &createdText() const { return _created->text(); }
     prim::Fn<void(const std::string &message)> onError; // a refusal once it has moved on
 
     bool               editing() const { return _form->visible(); }
@@ -75,18 +85,22 @@ private:
     std::string now(const Part &part) const; // the Store's, as edited
     void        settle(Part &part) const;
 
-    screens::Context                     &_ctx;
-    ui::View                             *_view = nullptr, *_form = nullptr;
-    ui::IconView                         *_icon  = nullptr;
-    ui::Label                            *_title = nullptr, *_meta = nullptr, *_error = nullptr;
-    GlyphButton                          *_back = nullptr, *_close = nullptr;
-    ui::Button                           *_edit = nullptr, *_save = nullptr;
-    Part                                  _name, _topic, _purpose;
-    Part *const                           _parts[3] = {&_name, &_topic, &_purpose};
-    model::ConvKind                       _kind     = model::ConvKind::Channel; // as shown…
-    uint32_t                              _members  = 0;
-    bool                                  _stale    = true; // …unless nothing is yet
-    std::unordered_map<std::string, Edit> _edits;           // by conversation id
+    screens::Context &_ctx;
+    ui::View         *_view = nullptr, *_form = nullptr;
+    ui::IconView     *_icon  = nullptr;
+    ui::Label        *_title = nullptr, *_meta = nullptr, *_error = nullptr;
+    GlyphButton      *_back = nullptr, *_close = nullptr;
+    ui::Button       *_edit = nullptr, *_save = nullptr;
+    ui::View         *_actions = nullptr;
+    ui::Button *_notify = nullptr, *_membersBtn = nullptr, *_leave = nullptr, *_addBtn = nullptr;
+    ui::Label  *_created = nullptr;
+    void        refreshFacts(); // the notifications, who made it
+    Part        _name, _topic, _purpose;
+    Part *const _parts[3]                          = {&_name, &_topic, &_purpose};
+    model::ConvKind                       _kind    = model::ConvKind::Channel; // as shown…
+    uint32_t                              _members = 0;
+    bool                                  _stale   = true; // …unless nothing is yet
+    std::unordered_map<std::string, Edit> _edits;          // by conversation id
     model::ConvRef                        _conv   = model::kNoConv;
     bool                                  _saving = false;
     std::shared_ptr<char>                 _alive  = std::make_shared<char>(0);

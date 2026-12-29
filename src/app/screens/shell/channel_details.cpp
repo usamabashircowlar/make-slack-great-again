@@ -5,6 +5,7 @@
 #endif
 #include "base/i18n.h"
 #include "base/str.h"
+#include "base/time.h"
 #include "gfx/icons_generated.h"
 #include "screens/shell/channel_dialogs.h"
 #include "screens/shell/nav_chrome.h"
@@ -74,6 +75,26 @@ ChannelDetails::ChannelDetails(screens::Context &ctx) : _ctx(ctx) {
     _title->style().flex(1).shrink = 1;
     _meta                          = head->add<Label>("", Font::Small, C::TextMuted);
 
+    _actions = col->add<View>();
+    _actions->style().row().spacing(6);
+    _notify =
+        _actions->add<Button>(tr("Notifications"), Button::Kind::Secondary, Button::Form::Small);
+    _notify->onClick = [this] {
+        if (onNotify)
+            onNotify(_conv, _notify->windowRect());
+    };
+    _membersBtn =
+        _actions->add<Button>(tr("Members"), Button::Kind::Secondary, Button::Form::Small);
+    _membersBtn->onClick = [this] {
+        if (onMembers)
+            onMembers(_conv, _membersBtn->windowRect());
+    };
+    _addBtn = _actions->add<Button>(tr("Add people"), Button::Kind::Secondary, Button::Form::Small);
+    _addBtn->onClick = [this] {
+        if (onAddPeople)
+            onAddPeople(_conv);
+    };
+
     _view = col->add<View>();
     _view->style().column().spacing(16);
     addShown(_topic);
@@ -81,6 +102,14 @@ ChannelDetails::ChannelDetails(screens::Context &ctx) : _ctx(ctx) {
     _edit = _view->add<Button>(tr("Edit"), Button::Kind::Secondary, Button::Form::Small);
     _edit->style().alignSelf(Align::Start);
     _edit->onClick = [this] { edit(); };
+    _created       = _view->add<Label>("", Font::Small, C::TextMuted);
+    _leave = _view->add<Button>(tr("Leave channel"), Button::Kind::Secondary, Button::Form::Small);
+    _leave->setTextColor(C::Danger);
+    _leave->style().alignSelf(Align::Start);
+    _leave->onClick = [this] {
+        if (onLeave)
+            onLeave(_conv);
+    };
 
     _form = col->add<View>();
     _form->style().column().spacing(16);
@@ -165,6 +194,7 @@ void ChannelDetails::refresh() {
         return;
     const model::Conversation &c = _ctx.store().conversation(_conv);
     _title->setText(std::string(_ctx.store().displayName(_conv)));
+    refreshFacts();
     if (_stale || c.kind != _kind || c.memberCount != _members) {
         _kind    = c.kind;
         _members = c.memberCount;
@@ -197,9 +227,38 @@ void ChannelDetails::refresh() {
     _stale = false;
 }
 
+void ChannelDetails::refreshFacts() {
+    const model::Store        &st     = _ctx.store();
+    const model::Conversation &c      = st.conversation(_conv);
+    const bool                 direct = c.isDirect();
+    _actions->setVisible(!direct);
+    _leave->setVisible(!direct && c.member);
+    _addBtn->setVisible(!direct && c.member && _ctx.backend().capabilities().addMembers);
+    if (notifyText)
+        if (std::string t = notifyText(_conv); t != _notify->label())
+            _notify->setLabel(std::move(t));
+    std::string made;
+    if (c.creator < st.userCount() && !direct) {
+        const model::User &by = st.user(c.creator);
+        if (by.placeholder)
+            _ctx.backend().resolveUser(c.creator); // usersChanged brings the name
+        else
+            made = c.created ? i18n::arg(
+                                   tr("Created by %1 on %2"),
+                                   by.label(),
+                                   base::formatDate(c.created, _ctx.backend().nowSecs())
+                               )
+                             : i18n::arg(tr("Created by %1"), by.label());
+    }
+    _created->setVisible(!made.empty());
+    if (made != _created->text())
+        _created->setText(std::move(made));
+}
+
 void ChannelDetails::usersChanged() {
     if (_conv == kNoConv)
         return;
+    refreshFacts();
     _title->setText(std::string(_ctx.store().displayName(_conv)));
     for (Part *p : {&_topic, &_purpose})
         if (mentionNames(_ctx, p->raw) != p->names)

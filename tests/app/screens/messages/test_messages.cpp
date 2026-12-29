@@ -1538,19 +1538,23 @@ TEST("thread: day dividers, the root and its replies; the summary opens the thre
     auto *panel = e.win->root().add<ThreadPanel>(e.ctx);
     panel->show(design, root);
     REQUIRE(until([&] { return panel->list().items().size() >= 3; }));
-    // The thread view: a day divider above the root, no reply-count row.
+    // The thread view: a day divider above the root, the reply count under it.
     const auto messages = [&] {
-        size_t n = 0;
+        size_t n = 0, dividers = 0;
         for (const auto &x : panel->list().items()) {
-            CHECK(x.kind != Kind::Divider);
+            dividers += x.kind == Kind::Divider;
             n += x.kind == Kind::Message;
         }
+        CHECK(dividers == 1);
         return n;
     };
     const auto &it = panel->list().items();
     CHECK(it[0].kind == Kind::Day && it[1].ts == root);
     const size_t replies = e.store.findMessage(design, root)->replyCount;
     CHECK(messages() == 1 + replies);
+    CHECK(it[2].kind == Kind::Divider);
+    CHECK_STR(panel->list().itemLabel(2), screens::repliesText(int64_t(replies)));
+    CHECK_STR(panel->whereText(), "#design");
     auto      slot = std::make_unique<ui::TextEdit>();
     ui::View *c    = panel->setComposer(std::move(slot));
     CHECK(c && panel->composer() == c);
@@ -1558,6 +1562,7 @@ TEST("thread: day dividers, the root and its replies; the summary opens the thre
     e.backend.postAs(design, e.store.findUser("U0MIRA"), "late reply", root);
     pump(6);
     CHECK(messages() == 2 + replies);
+    CHECK_STR(panel->list().itemLabel(2), screens::repliesText(int64_t(replies) + 1));
     // In the channel, the root's summary asks the shell to open the thread.
     panel->setVisible(false); // it was stacked over the list
     e.list->showConversation(design);
@@ -1936,6 +1941,163 @@ TEST("actions: Save for later and Remind me need messageReminders (session token
     CHECK(labels.find("Save for later") == std::string::npos);
     CHECK(labels.find("Remind me") == std::string::npos);
     CHECK(labels.find("Pin to channel") != std::string::npos);
+}
+
+namespace {
+// The "New" line's index, -1 without one; and the message under it.
+int newLine(const MessageList &l) {
+    for (size_t i = 0; i < l.items().size(); ++i)
+        if (l.items()[i].kind == Kind::New)
+            return int(i);
+    return -1;
+}
+} // namespace
+
+TEST("new line: over the first unread message, kept once read, gone the next time") {
+    Env         e(true);
+    const auto  design = e.conv("C0DESIGN");
+    const auto &msgs   = e.store.conversation(design).messages;
+    REQUIRE(msgs.size() > 3);
+    size_t first = msgs.size() - 2;
+    while (first && msgs[first].user == e.store.me)
+        --first;
+    const Ts unread = msgs[first].ts;
+    e.store.updateConversation(design, [&](model::Conversation &c) { c.lastRead = unread - 1; });
+    e.list->showConversation(design);
+    const int at = newLine(*e.list);
+    REQUIRE(at >= 0);
+    CHECK(e.list->items()[size_t(at)].ts == unread);
+    CHECK(e.list->items()[size_t(at) + 1].ts == unread);
+    CHECK_FALSE(e.list->items()[size_t(at) + 1].grouped); // named again under the line
+    e.list->list().scrollToBottom();
+    REQUIRE(until([&] { return e.store.conversation(design).lastRead == msgs.back().ts; }));
+    CHECK(newLine(*e.list) == at);
+    e.list->showConversation(e.conv("D0MIRA"));
+    e.list->showConversation(design);
+    CHECK(newLine(*e.list) == -1);
+}
+
+TEST("new line: none for what arrives while reading, one for what arrives while away") {
+    Env        e(true);
+    const auto design = e.conv("C0DESIGN");
+    const auto post   = [&](const char *text) {
+        model::Message m;
+        m.ts =
+            std::max(e.store.conversation(design).messages.back().ts, base::nowSecs() * 1000000) +
+            1000000;
+        m.user      = e.store.findUser("U0MIRA");
+        m.text      = text;
+        const Ts ts = m.ts;
+        e.store.addMessage(design, std::move(m));
+        return ts;
+    };
+    e.list->showConversation(design);
+    e.list->list().scrollToBottom();
+    const auto read = [&] {
+        const auto &c = e.store.conversation(design);
+        return c.lastRead == c.messages.back().ts;
+    };
+    REQUIRE(until([&] { return read(); }));
+    for (int i = 0; i < 40; ++i)
+        app().pump(5);
+    post("seen as it comes");
+    pump();
+    CHECK(newLine(*e.list) == -1);
+    e.list->list().scrollToBottom();
+    REQUIRE(until([&] { return read(); }));
+    e.list->setReading(false);
+    const Ts away = post("while away");
+    post("and another");
+    pump();
+    const int at = newLine(*e.list);
+    REQUIRE(at >= 0);
+    CHECK(e.list->items()[size_t(at)].ts == away);
+    e.list->setReading(true);
+    pump();
+    CHECK(newLine(*e.list) == at);
+}
+
+TEST("new line: a thread's, from how far I read it; one row with the count when all is new") {
+    struct ReadingBackend : DownloadingBackend {
+        using DownloadingBackend::DownloadingBackend;
+        Ts at = 0;
+        Ts threadReadAt(ConvRef, Ts) const override { return at; }
+    };
+    model::Store                store;
+    ReadingBackend              backend{store, app().platform()};
+    ImageCache                  images{app().platform()};
+    Context                     ctx{app(), store, backend, images};
+    const int64_t               t = sameDayStart(1000);
+    const ConvRef               c = addConv(store, {});
+    std::vector<model::Message> page;
+    page.push_back(msg(1, t, "root"));
+    page.back().replyCount = 3;
+    for (int i = 1; i <= 3; ++i) {
+        page.push_back(msg(1, t + i * 10, "reply"));
+        page.back().threadTs = t * 1000000;
+    }
+    store.addPage(c, std::move(page));
+    plat::WindowDesc d;
+    d.size    = {600, 500};
+    auto  win = std::make_unique<ui::Window>(d);
+    auto *l   = win->root().add<MessageList>(ctx);
+    l->setReading(false); // the backend's own answers aren't under test
+    const auto kinds = [&] {
+        std::string out;
+        for (const auto &it : l->items())
+            out += it.kind == Kind::Day       ? 'd'
+                   : it.kind == Kind::New     ? 'N'
+                   : it.kind == Kind::Divider ? (it.isNew ? 'R' : 'r')
+                                              : 'm';
+        return out;
+    };
+    backend.at = (t + 10) * 1000000; // the first reply is read
+    l->showThread(c, t * 1000000);
+    CHECK_STR(kinds(), "dmrmNmm");
+    backend.at = t * 1000000; // none is
+    l->showThread(c, t * 1000000);
+    CHECK_STR(kinds(), "dmRmmm");
+    backend.at = 0; // not known: no line
+    l->showThread(c, t * 1000000);
+    CHECK_STR(kinds(), "dmrmmm");
+    win.reset();
+}
+
+TEST("thread: a short one's composer follows its last message, a long one's is at the bottom") {
+    Env                         e(false);
+    const int64_t               t = sameDayStart(1000);
+    const ConvRef               c = addConv(e.store, {});
+    std::vector<model::Message> page;
+    page.push_back(msg(1, t, "root"));
+    e.store.addPage(c, std::move(page));
+    const auto reply = [&](int from, int to) {
+        std::vector<model::Message> more;
+        for (int i = from; i < to; ++i) {
+            more.push_back(msg(1, t + i, "a reply"));
+            more.back().threadTs = t * 1000000;
+        }
+        e.store.addPage(c, std::move(more));
+    };
+    reply(1, 2);
+    e.list->setVisible(false);
+    auto *panel = e.win->root().add<ThreadPanel>(e.ctx);
+    panel->style().flex(1);
+    auto box = std::make_unique<ui::View>();
+    box->style().height(60);
+    ui::View *composer = panel->setComposer(std::move(box));
+    panel->show(c, t * 1000000);
+    pump(30);
+    const float h = panel->height();
+    REQUIRE(h > 300);
+    const float gap = composer->windowRect().y - panel->list().windowRect().y;
+    CHECK(gap > 60);
+    CHECK(gap < h / 2); // right under the two messages
+    reply(2, 80);
+    REQUIRE(until([&] {
+        const ui::RectF r = composer->windowRect(), all = panel->windowRect();
+        return std::abs(r.y + r.h - all.y - all.h) < 2;
+    }));
+    CHECK(panel->list().list().canScroll());
 }
 
 TEST("actions: Mark unread moves the cursor back and holds it while the chat is on screen") {

@@ -10,6 +10,7 @@
 #include "base/str.h"
 #include "base/time.h"
 #include "base/utf8.h"
+#include "screens/shell/dm_list.h"
 #include "screens/shell/header.h"
 #include "screens/shell/shell.h"
 #include "screens/shell/shell_dialogs.h"
@@ -198,7 +199,20 @@ void Shell::maybeNotify(
     // On screen: this workspace, this conversation, the window focused.
     if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
         return;
+    // …or this thread, beside the Activity page.
+    if (&st == &_ctx.store() && _signedIn && reading() && m.isReply() &&
+        besideShows(conv, m.threadTs))
+        return;
     const model::Conversation &c = st.conversation(conv);
+    // Read already, here or on another client: not news. (A thread has a
+    // cursor of its own.)
+    if (!m.isReply() && m.ts <= c.lastRead)
+        return;
+    // The Direct messages view loading a chat for its preview: what was
+    // written before this run is history, unread or not.
+    if (&st == &_ctx.store() && _sidebar->dms().fetching() == conv &&
+        model::tsSecs(m.ts) < _startedAt)
+        return;
     if (!c.member || effectiveLevel(c) == model::NotifyLevel::Nothing)
         return;
     if (c.isDirect() && st.directElsewhere())

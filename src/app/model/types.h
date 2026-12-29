@@ -329,9 +329,11 @@ struct Conversation {
     // is on now (Slack's topic, Mattermost's header; an agent session's
     // folder), and what it is for.
     std::string               topic, purpose;
-    ConvKind                  kind   = ConvKind::Channel;
-    UserRef                   dmUser = kNoUser; // Dm peer
-    std::vector<UserRef>      members;          // Group participants (me included)
+    UserRef                   creator = kNoUser; // who made it, and when (epoch secs); where known
+    int64_t                   created = 0;
+    ConvKind                  kind    = ConvKind::Channel;
+    UserRef                   dmUser  = kNoUser; // Dm peer
+    std::vector<UserRef>      members;           // Group participants (me included)
     uint32_t                  memberCount = 0;
     uint32_t                  unread      = 0; // top-level messages after lastRead, not mine
     uint32_t                  mentions    = 0; // of those, the ones that mention me
@@ -373,11 +375,14 @@ struct Conversation {
 
 // Someone typing right now (typing events are transient; see Store::setTyping).
 struct Typing {
-    UserRef user    = kNoUser;
-    Ts      thread  = 0;
+    UserRef     user    = kNoUser;
+    Ts          thread  = 0;
     // An agent at work: "thinking (1m 5s)" counted from here (epoch ms);
     // 0 = plain typing.
-    int64_t sinceMs = 0;
+    int64_t     sinceMs = 0;
+    // An app at work on the thread, in its own words ("is working…"): a card
+    // rather than the typing line. "" = typing.
+    std::string status;
 };
 
 // A conversation's bookmark (the header's Bookmarks tab): a link the

@@ -3,6 +3,7 @@
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
+#include "screens/common/loading_indicator.h"
 
 #include <algorithm>
 
@@ -49,13 +50,79 @@ void appendTemplate(
 
 } // namespace
 
-TypingIndicator::TypingIndicator(screens::Context &ctx) : _ctx(ctx) {
+class TypingIndicator::AppCard final : public View {
+public:
+    AppCard(Avatars *avatars, model::UserRef app, std::string name, const std::string &picture)
+        : app(app) {
+        style().row().height(36).padding(8, 0, 12, 0).margins(0, 4, 0, 0).spacing(8);
+        style().items(Align::Center).alignSelf(Align::Start).noShrink();
+        setBackground(C::FormHighlight, 8);
+        auto *av = add<Avatar>();
+        av->style().size(22, 22).noShrink();
+        av->setRadius(5);
+        av->setPlaceholder(C::PresenceAway);
+        av->setInitial(name);
+        if (avatars && !picture.empty())
+            av->setBitmap(avatars->get(picture, 44));
+        label = add<Label>("", Font::Control, C::Text);
+        label->setMaxLines(1);
+        label->style().shrink = 1;
+        add<Ring>();
+    }
+    const model::UserRef app;
+    Label               *label = nullptr;
+
+private:
+    class Ring final : public View {
+    public:
+        Ring() {
+            style().size(14, 14).noShrink();
+            _ring.start();
+        }
+        void paint(gfx::Painter &p) override { _ring.paint(p, bounds(), 14); }
+
+    private:
+        screens::LoadingIndicator _ring{[this] { update(); }};
+    };
+};
+
+std::vector<model::Typing>
+appStatusesOf(const model::Store &store, model::ConvRef conv, model::Ts thread) {
+    std::vector<model::Typing> out;
+    if (conv == model::kNoConv)
+        return out;
+    for (const model::Typing &t : store.typing(conv)) {
+        const bool listed = std::any_of(out.begin(), out.end(), [&](const model::Typing &o) {
+            return o.user == t.user;
+        });
+        if (!t.status.empty() && (!thread || t.thread == thread) && !listed)
+            out.push_back(t);
+    }
+    return out;
+}
+
+std::string appStatusText(std::string_view name, std::string_view status) {
+    // The ring says it goes on: no dots.
+    for (const std::string_view dots : {"...", "\xE2\x80\xA6"})
+        if (str::endsWith(status, dots))
+            status.remove_suffix(dots.size());
+    // Slack puts the name in front ("is working"); some apps write a
+    // sentence of their own ("Thinking").
+    const bool verb = str::startsWith(status, "is ") || str::startsWith(status, "are ");
+    return str::concat({name, verb ? " " : ": ", status});
+}
+
+TypingIndicator::TypingIndicator(screens::Context &ctx, Avatars *avatars)
+    : _ctx(ctx), _avatars(avatars) {
     style().padding(12, 1, 12, 1);
     _label = add<Label>("", Font::Caption, C::TextMuted);
     _label->setMaxLines(1);
+    _cards = add<View>();
     setVisible(false);
     _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
-        if (ch.kind == model::ChangeKind::Typing && ch.conv == _conv)
+        // An app's name or picture may arrive after its status.
+        if ((ch.kind == model::ChangeKind::Typing && ch.conv == _conv) ||
+            (ch.kind == model::ChangeKind::Users && !_shown.empty()))
             refresh();
     });
 }
@@ -85,7 +152,7 @@ TypingState typingStateOf(const model::Store &store, model::ConvRef conv, model:
     out.thinking = true;
     if (conv != model::kNoConv)
         for (const model::Typing &t : store.typing(conv))
-            if (t.thread == thread) {
+            if (t.thread == thread && t.status.empty()) {
                 out.who.push_back(t.user);
                 out.since = t.sinceMs;
                 out.thinking &= t.sinceMs > 0;
@@ -94,7 +161,39 @@ TypingState typingStateOf(const model::Store &store, model::ConvRef conv, model:
     return out;
 }
 
+std::string TypingIndicator::cardText(size_t i) const {
+    return i < _shown.size() ? _shown[i]->label->text() : std::string();
+}
+
+void TypingIndicator::refreshCards() {
+    constexpr size_t           kMax = 3;
+    const model::Store        &st   = _ctx.store();
+    std::vector<model::Typing> now  = appStatusesOf(st, _conv, _thread);
+    if (now.size() > kMax)
+        now.resize(kMax);
+    bool same = now.size() == _shown.size();
+    for (size_t i = 0; same && i < now.size(); ++i)
+        same = _shown[i]->app == now[i].user;
+    // The same apps keep their cards, so a new word doesn't restart the ring.
+    const uint64_t names = st.namedRevision();
+    if (!same || names != _namedRev) {
+        _cards->clearChildren();
+        _shown.clear();
+        for (const model::Typing &t : now) {
+            const model::User &u = st.user(t.user);
+            _shown.push_back(
+                _cards->add<AppCard>(_avatars, t.user, std::string(u.label()), u.avatar)
+            );
+        }
+        _namedRev = names;
+    }
+    for (size_t i = 0; i < now.size(); ++i)
+        _shown[i]->label->setText(appStatusText(st.user(now[i].user).label(), now[i].status));
+    _cards->setVisible(!now.empty());
+}
+
 void TypingIndicator::refresh() {
+    refreshCards();
     const TypingState state    = typingStateOf(_ctx.store(), _conv, _thread);
     const auto       &who      = state.who;
     const int64_t     since    = state.since;
@@ -106,7 +205,8 @@ void TypingIndicator::refresh() {
         _ctx.app.cancelTimer(_tick);
         _tick = 0;
     }
-    setVisible(!who.empty());
+    setVisible(!who.empty() || !_shown.empty());
+    _label->setVisible(!who.empty());
     if (who.empty()) {
         _label->setText({});
         return;

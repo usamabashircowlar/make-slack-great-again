@@ -60,7 +60,9 @@ struct SectionSort {
     static SectionSort decode(std::string_view s);
 };
 
+class ActivityPage;
 class ConvRow;
+class DmList;
 class Menus;
 class SectionHeader;
 class SidebarFooter;
@@ -155,11 +157,20 @@ public:
         bool        draft = false; // the "Draft" label shows
         bool        muted = false; // the bell-off shows
     };
-    RowState                 rowState(model::ConvRef conv) const;
+    RowState rowState(model::ConvRef conv) const;
     // Tests: how many times the rows were rebuilt, and a row's identity (the
     // view object; null: no row), to prove a change restyled in place.
-    int                      rebuildCount() const { return _rebuilds; }
-    void                     focusSelected(); // the open conversation's row, or its folded section
+    int      rebuildCount() const { return _rebuilds; }
+    // The Direct messages view (dm_list.h) in the sections' place, or back.
+    // The Activity list (activity_page.h) likewise.
+    enum class Mode : uint8_t { Sections, Dms, Activity };
+    void                     setMode(Mode m);
+    Mode                     mode() const { return _mode; }
+    bool                     dmsShown() const { return _mode == Mode::Dms; }
+    ActivityPage            &activity() const { return *_activity; }
+    DmList                  &dms() const { return *_dms; }
+    int                      dmUnread() const; // the DMs' red counts, summed
+    void                     focusSelected();  // the open conversation's row, or its folded section
     const ui::View          *rowView(model::ConvRef conv) const;
     // Sum the app badge shows: mentions + unread direct messages.
     int                      attentionCount() const;
@@ -287,10 +298,13 @@ private:
 
     screens::Context                      &_ctx;
     Avatars                               &_avatars;
-    ui::ScrollView                        *_scroll = nullptr;
-    ui::View                              *_items  = nullptr;
-    SidebarFooter                         *_footer = nullptr;
-    Menus                                 *_menus  = nullptr;
+    ui::ScrollView                        *_scroll   = nullptr;
+    ui::View                              *_items    = nullptr;
+    DmList                                *_dms      = nullptr;
+    ActivityPage                          *_activity = nullptr;
+    Mode                                   _mode     = Mode::Sections;
+    SidebarFooter                         *_footer   = nullptr;
+    Menus                                 *_menus    = nullptr;
     std::vector<ConvRow *>                 _rows;
     std::vector<ConvRow *>                 _rowOf; // by ConvRef: the row, else null
     std::vector<TeammateRow *>             _teamRows;

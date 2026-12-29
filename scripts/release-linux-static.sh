@@ -18,6 +18,8 @@
 #   --rebuild-image  Rebuild the builder image even if it exists.
 #
 # Env: NPROC=<jobs> (default: nproc)
+#      MSGA_CMAKE_EXTRA=<options> (e.g. -DMSGA_SELF_UPDATE=OFF: a build of your
+#      own that no release replaces)
 # Requires: Docker. Optional: xvfb-run (X11 smoke launch), a Wayland session
 # (Wayland smoke launch).
 #
@@ -139,6 +141,7 @@ CONFIGURE+=" -DMSGA_LTO=ON" # the tests too: they check what ships
 if [[ -n "$VARIANT" ]]; then
     CONFIGURE+=" -DMSGA_MULTIBACKEND=ON"
 fi
+CONFIGURE+=" ${MSGA_CMAKE_EXTRA:-}"
 BUILD="build-static${VARIANT}"
 BUILD_TESTS="build-static${VARIANT}-tests"
 # A new image can have other libraries: drop the CMake caches that found them.

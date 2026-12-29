@@ -1,6 +1,7 @@
 #include "app/model/backend.h"
 
 #include "base/str.h"
+#include "base/utf8.h"
 
 #include <algorithm>
 #include "prim/fn.h"
@@ -60,6 +61,53 @@ std::string Backend::selfName() const {
 void Backend::search(std::string, prim::Fn<void(std::vector<SearchHit>)> done, ConvRef) {
     if (done)
         done({});
+}
+
+void Backend::searchMessages(SearchQuery q, prim::Fn<void(SearchPage)> done) {
+    std::string   text = q.text;
+    const ConvRef in   = q.in;
+    search(
+        std::move(text),
+        [q = std::move(q), done = std::move(done)](std::vector<SearchHit> hits) {
+            SearchPage out;
+            for (SearchHit &h : hits) {
+                const int64_t day = q.after || q.before ? base::localDay(tsSecs(h.ts)) : 0;
+                if ((q.from != kNoUser && h.user != q.from) || (q.after && day <= q.after) ||
+                    (q.before && day >= q.before))
+                    continue;
+                out.hits.push_back(std::move(h));
+            }
+            if (q.sort == SearchSort::Oldest)
+                std::reverse(out.hits.begin(), out.hits.end());
+            out.total = int(out.hits.size());
+            if (done)
+                done(std::move(out));
+        },
+        in
+    );
+}
+
+void Backend::searchFiles(SearchQuery q, prim::Fn<void(FilesPage)> done) {
+    FilesPage out;
+    for (ConvRef c = 0; c < _store.conversationCount(); ++c) {
+        if (q.in != kNoConv && q.in != c)
+            continue;
+        Backend::loadConversationFiles(c, 1, [&](FilesPage page) {
+            for (SharedFile &f : page.files)
+                if (utf8::containsFolded(f.file.name, q.text) &&
+                    (q.from == kNoUser || f.user == q.from))
+                    out.files.push_back(std::move(f));
+        });
+    }
+    prim::sort(
+        out.files.begin(),
+        out.files.end(),
+        [oldest = q.sort == SearchSort::Oldest](const SharedFile &a, const SharedFile &b) {
+            return oldest ? a.created < b.created : a.created > b.created;
+        }
+    );
+    if (done)
+        done(std::move(out));
 }
 
 void Backend::loadConversationFiles(ConvRef conv, int page, prim::Fn<void(FilesPage)> done) {

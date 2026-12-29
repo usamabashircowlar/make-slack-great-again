@@ -1220,10 +1220,27 @@ void DayRow::paint(gfx::Painter &p) {
     p.fillRect({kPadH, std::floor(height() / 2), width() - 2 * kPadH, 1}, ui::color(C::Border));
 }
 
+NewRow::NewRow() {
+    style().row().height(20).padding(kPadH, 0).spacing(8).items(Align::Center);
+    add<ui::Separator>(false, C::Danger)->style().flex(1);
+    add<ui::Label>(tr("New"), Font::SmallBold, C::Danger);
+}
+
 DividerRow::DividerRow() {
     style().row().padding(kPadH, 8).spacing(12).items(Align::Center);
     _label = add<ui::Label>("", Font::Small, C::TextMuted);
-    add<ui::Separator>()->style().flex(1);
+    _line  = add<ui::Separator>();
+    _line->style().flex(1);
+    _newLine = add<ui::Separator>(false, C::Danger);
+    _newLine->style().flex(1);
+    _new = add<ui::Label>(tr("New"), Font::SmallBold, C::Danger);
+    setNew(false);
+}
+
+void DividerRow::setNew(bool on) {
+    _line->setVisible(!on);
+    _newLine->setVisible(on);
+    _new->setVisible(on);
 }
 
 // ── MessageRow ──────────────────────────────────────────────────────────────

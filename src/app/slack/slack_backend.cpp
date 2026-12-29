@@ -439,6 +439,8 @@ struct SlackBackend::Read {
     // The feed's read cursor last passed on (Store::threadRead): a thread
     // read on another client takes its notifications back here too.
     std::unordered_map<std::string, Ts> threadReadSeen;
+    // conversations.replies' own (the root's last_read, where I follow it).
+    std::unordered_map<std::string, Ts> threadReadLoaded;
     void                                noteUnreadThreadReply(ConvRef c, Ts root, Ts ts);
     void                                threadRead(ConvRef c, Ts root, Ts upTo);
     void                                threadUnread(ConvRef c, Ts root, Ts to);
@@ -2587,6 +2589,18 @@ void SlackBackend::loadHistory(ConvRef conv, Ts before, Done done) {
     );
 }
 
+Ts SlackBackend::threadReadAt(ConvRef conv, Ts root) const {
+    if (conv >= _store.conversationCount() || !root)
+        return 0;
+    const std::string key = threadKey(conv, root);
+    Ts                at  = 0;
+    for (const auto *m :
+         {&_read->threadReadFloor, &_read->threadReadSeen, &_read->threadReadLoaded})
+        if (const auto it = m->find(key); it != m->end())
+            at = std::max(at, it->second);
+    return at;
+}
+
 void SlackBackend::loadThread(ConvRef conv, Ts root, Done done) {
     _read->loadThreadPages(conv, root, false, std::move(done));
 }
@@ -2618,7 +2632,9 @@ void SlackBackend::Read::loadThreadPages(ConvRef c, Ts root, bool live, Backend:
             for (const json::Value v : arr) {
                 model::Message m = mapjson::toMessage(v, s);
                 if (m.ts == root) {
-                    acc->rootMsg  = std::move(m);
+                    acc->rootMsg = std::move(m);
+                    if (const Ts read = model::parseTs(v["last_read"].str()))
+                        threadReadLoaded[threadKey(c, root)] = read;
                     acc->haveRoot = true;
                 } else if (m.ts) {
                     m.threadTs                = root;
@@ -4357,6 +4373,8 @@ model::Backend::Capabilities SlackBackend::capabilities() const {
     c.customSections   = _creds.sessionAuth(); // users.channelSections.*: xoxc only
     c.vips             = _creds.sessionAuth(); // users.prefs.get's vip_users: xoxc only
     c.groupDms         = true;                 // conversations.open with several users
+    c.addMembers       = true;                 // conversations.invite
+    c.searchFilters    = true;                 // search.messages, search.files
     c.workflows        = _creds.sessionAuth(); // workflows.triggers.trip + the RTM link: xoxc only
     return c;
 }

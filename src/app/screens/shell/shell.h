@@ -180,6 +180,10 @@ public:
     void            openJoining(model::ConvRef conv);
     void            focusPane(bool back); // Tab, Shift+Tab
     void            openThread(model::ConvRef conv, model::Ts root);
+    // The Activity page's threads: beside it, the page staying open.
+    void            openThreadBeside(model::ConvRef conv, model::Ts ts, model::Ts root);
+    void            showThreadPanel(model::ConvRef conv, model::Ts root);
+    bool            besideShows(model::ConvRef conv, model::Ts root) const; // that thread is
     void            closeThread();
     // Before the Store is cleared for another workspace (Accounts::activate):
     // the open chat, thread and teammate page are left (drafts stashed), so
@@ -208,8 +212,13 @@ public:
     // CloseFrontmost: the top dialog, else Settings, else the window.
     void            closeFrontmost();
     // SearchMessages and the header's search button: toggle the search
-    // overlay over the message area.
-    void            openSearch();
+    // overlay over the message area. `everywhere` (the title strip's search
+    // bar, SearchEverywhere): the whole workspace, not the open chat.
+    void            openSearch(bool everywhere = false);
+    ui::Clickable  *searchBar() const { return _searchBar; } // the title strip's
+    ui::Clickable  *backButton() const { return _backBtn; }
+    ui::Clickable  *forwardButton() const { return _forwardBtn; }
+    ui::Clickable  *historyButton() const { return _historyBtn; }
     MessageSearch  *messageSearch() const { return _search; }
     QuickSwitcher  *quickSwitcher() const { return _switcher; }
     void            showCanvas(bool on); // the header's tabs
@@ -223,8 +232,18 @@ public:
     // "Find a channel" on its Channels (0) or
     // People (1) tab — a channel opens (joined first), a person's DM opens.
     void            openBrowseDialog(int tab);
+    // The rail's places, under the workspaces: the sidebar's sections, its
+    // Direct messages view, the Activity and Saved messages pages.
+    enum class RailPlace : uint8_t { Home, Dms, Activity, Later };
+    void           goToPlace(RailPlace at);
+    ui::Clickable *railItem(RailPlace at) const {
+        return size_t(at) < _railItems.size() ? _railItems[size_t(at)] : nullptr;
+    }
+    void refreshRailNav();
     // "Create a channel": the two-step dialog, then the backend creates it.
-    void            openCreateChannel();
+    void openCreateChannel();
+    // Who to add to a channel, then they are (an error shown when refused).
+    void openAddPeople(model::ConvRef conv);
 
     // The header's tabs: ConvTabs::kMessages, kCanvas or kFiles.
     void                                showTab(int tab);
@@ -678,17 +697,30 @@ private:
     Avatars           _avatars;
     DraftStash        _drafts;
 
-    Sidebar               *_sidebar  = nullptr;
-    Composer              *_composer = nullptr;
-    ui::View              *_titleBar = nullptr, *_rail = nullptr;
-    float                  _titleBarH  = 0;       // buildTitleBar
-    ui::Label             *_titleLabel = nullptr; // macOS: the workspace, without a header
-    WorkspaceStack        *_wsStack    = nullptr;
-    std::vector<Workspace> _workspaces;
-    std::string            _activeKey;
-    bool                   _haveWorkspaces = false; // setWorkspaces was called
-    ui::View              *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
-    bool                   _signedIn = true, _workspaceNeedsSignIn = false;
+    Sidebar                     *_sidebar  = nullptr;
+    Composer                    *_composer = nullptr;
+    ui::View                    *_titleBar = nullptr, *_rail = nullptr;
+    float                        _titleBarH    = 0;               // buildTitleBar
+    int                          _besideWidth  = 0;               // openThreadBeside: this run's
+    int64_t                      _startedAt    = base::nowSecs(); // this run
+    bool                         _threadBeside = false;           // the open thread is a page's
+    ui::IconButton              *_backBtn = nullptr, *_forwardBtn = nullptr, *_historyBtn = nullptr;
+    ui::Clickable               *_searchBar = nullptr;
+    ui::View                    *_railNav   = nullptr;
+    std::vector<ui::Clickable *> _railItems; // by RailPlace
+    plat::TimerId                _railNavTimer  = 0;
+    float                        _listWidths[3] = {};    // the sidebar's, by Sidebar::Mode
+    bool                         _activityPlace = false; // the rail's Activity is what shows
+    std::string                  _lastChat;              // the last conversation open: its id
+    void                         showSidebarMode(Sidebar::Mode m);
+    void                         railNavSoon();
+    ui::Label                   *_titleLabel = nullptr; // macOS: the workspace, without a header
+    WorkspaceStack              *_wsStack    = nullptr;
+    std::vector<Workspace>       _workspaces;
+    std::string                  _activeKey;
+    bool                         _haveWorkspaces = false; // setWorkspaces was called
+    ui::View                    *_listHandle = nullptr, *_signedOut = nullptr, *_addBtn = nullptr;
+    bool                         _signedIn = true, _workspaceNeedsSignIn = false;
 
     // The workspace whose collapsed sections the sidebar holds: they are
     // stored under it, and loaded again only for another one.
@@ -707,9 +739,10 @@ private:
     ui::View                     *_splitter = nullptr;
     ThreadArea                   *_thread   = nullptr;
     ChannelDetails               *_details  = nullptr;
-    TopicLine                    *_topicLine = nullptr;
-    QuickSwitcher                *_switcher  = nullptr;
-    MessageSearch                *_search    = nullptr;
+    TopicLine                    *_topicLine          = nullptr;
+    QuickSwitcher                *_switcher           = nullptr;
+    MessageSearch                *_search             = nullptr;
+    bool                          _searchedEverywhere = false; // how it was last opened
     std::unique_ptr<Menus>        _menus;
     std::unique_ptr<ProfileCards> _profiles;
 
@@ -738,6 +771,8 @@ private:
     // The open conversation or page as the history's current location: a
     // jump being applied keeps the forward stack, a direct open clears it.
     void                        noteNav(const NavLocation &loc);
+    void                        updateNavButtons();
+    void                        openHistoryMenu();
     bool                        pageAvailable(Page p) const; // the backend has it
     SwipeNav                    _swipe;
     SwipeIndicator             *_swipeBadge = nullptr;

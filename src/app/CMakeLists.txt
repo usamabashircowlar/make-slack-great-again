@@ -6,6 +6,7 @@ add_library(msga_app_core STATIC
     model/store_slot.cpp
     model/image_size.cpp
     model/backend.cpp
+    model/search_query.cpp
     model/jobs.cpp
     model/download.cpp
     model/upload_jobs.cpp

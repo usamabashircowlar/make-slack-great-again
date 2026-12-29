@@ -5,6 +5,7 @@
 #include "app/fake/fake_backend.h"
 #include "base/file.h"
 #include "support/test.h"
+#include "base/str.h"
 #include "base/time.h"
 #include "plat/testing.h"
 #include "base/utf8.h"
@@ -599,6 +600,167 @@ TEST("search: closing before the pause ends; reopening searches the typed text")
         pump(5);
     CHECK(!s->results().empty()); // not stuck on "Searching…"
     CHECK_STR(s->query(), "proposal b");
+}
+
+namespace {
+// The search over the whole workspace, `text` typed and searched.
+shell::MessageSearch &searchFor(Harness &h, const char *text) {
+    if (!h.sh->messageSearch()->shown())
+        h.sh->openSearch(true);
+    shell::MessageSearch &s = *h.sh->messageSearch();
+    s.field().setText(text);
+    s.runSearch(text);
+    for (int i = 0; i < 1000 && s.statusText() == "Searching\xE2\x80\xA6"; ++i)
+        pump(5);
+    return s;
+}
+} // namespace
+
+TEST("search: the title strip's bar and Ctrl+G search everywhere, Ctrl+F this chat") {
+    Harness h;
+    h.sh->open(h.conv("D0MIRA"));
+    pump();
+    shell::MessageSearch *s = h.sh->messageSearch();
+    REQUIRE(h.sh->searchBar() != nullptr);
+    h.sh->searchBar()->onClick();
+    pump();
+    CHECK(s->shown() && s->field().focused());
+    CHECK_FALSE(s->onlyHere());
+    h.chord(kCtrl, K::F); // the other scope: it stays open
+    CHECK(s->shown() && s->onlyHere());
+    h.chord(kCtrl, K::G);
+    CHECK(s->shown() && !s->onlyHere());
+    h.chord(kCtrl, K::G);
+    CHECK_FALSE(s->visible());
+    h.chord(kCtrl, K::F); // the bar's scope doesn't stick to this chat's
+    CHECK(s->shown() && s->onlyHere());
+}
+
+TEST("search: the title strip's arrows follow the history") {
+    Harness       h;
+    const ConvRef design = h.conv("C0DESIGN"), mira = h.conv("D0MIRA");
+    h.sh->open(design);
+    h.sh->open(mira);
+    pump();
+    REQUIRE(h.sh->backButton() && h.sh->forwardButton() && h.sh->historyButton());
+    CHECK(h.sh->backButton()->enabled() && h.sh->historyButton()->enabled());
+    CHECK_FALSE(h.sh->forwardButton()->enabled());
+    h.sh->backButton()->onClick();
+    CHECK(h.sh->current() == design);
+    CHECK(h.sh->forwardButton()->enabled());
+    h.sh->forwardButton()->onClick();
+    CHECK(h.sh->current() == mira);
+    h.sh->historyButton()->onClick();
+    pump();
+    auto *menu = static_cast<ui::Menu *>(h.win->topPopup());
+    REQUIRE(menu != nullptr);
+    REQUIRE(menu->items().size() >= 2);
+    CHECK_STR(menu->items()[1].label, "#design");
+    h.key(K::Escape);
+}
+
+TEST("search: a result says who, where and what; from: narrows it, the tabs count") {
+    Harness h;
+    auto   &s = searchFor(h, "proposal b");
+    REQUIRE(!s.results().empty());
+    const auto       &hit = s.results()[0];
+    const std::string who(h.store.user(hit.user).label());
+    CHECK(str::startsWith(s.rowText(0), who + "\n"));
+    CHECK(s.rowText(0).find("#design") != std::string::npos);
+    CHECK_STR(
+        s.tabText(shell::MessageSearch::Tab::Messages),
+        "Messages " + std::to_string(s.results().size())
+    );
+    searchFor(h, ("proposal b from:@" + h.store.user(hit.user).name).c_str());
+    REQUIRE(!s.results().empty());
+    for (const auto &r : s.results())
+        CHECK(r.user == hit.user);
+}
+
+TEST("search: from: suggests people; Enter completes it, then the search runs") {
+    Harness h;
+    h.sh->openSearch(true);
+    auto &s = *h.sh->messageSearch();
+    s.field().setText("proposal from:@mir");
+    REQUIRE(s.suggesting());
+    CHECK(s.rowText(0).find("@mira") != std::string::npos);
+    CHECK(s.selected() == 0);
+    h.key(K::Enter);
+    pump();
+    CHECK_STR(s.field().text(), "proposal from:@mira ");
+    CHECK_FALSE(s.suggesting());
+    s.field().setText("in:des");
+    REQUIRE(s.suggesting());
+    h.key(K::Tab);
+    pump();
+    CHECK_STR(s.field().text(), "in:#design ");
+    CHECK(s.field().focused());
+}
+
+TEST("search: the People and Channels tabs open what is picked") {
+    Harness h;
+    auto   &s = searchFor(h, "design");
+    s.setTab(shell::MessageSearch::Tab::Channels);
+    REQUIRE(s.rowCount() > 0);
+    CHECK(str::startsWith(s.rowText(0), "#design\n"));
+    s.activate(0);
+    pump();
+    CHECK(h.sh->current() == h.conv("C0DESIGN"));
+    CHECK_FALSE(s.visible());
+    auto &again = searchFor(h, "mira");
+    again.setTab(shell::MessageSearch::Tab::People);
+    REQUIRE(again.rowCount() > 0);
+    CHECK(again.rowText(0).find("@mira") != std::string::npos);
+    again.activate(0);
+    for (int i = 0; i < 200 && h.sh->current() != h.conv("D0MIRA"); ++i)
+        pump(5);
+    CHECK(h.sh->current() == h.conv("D0MIRA"));
+    // Both led somewhere: an empty field offers them again.
+    h.sh->openSearch(true);
+    again.field().clear();
+    REQUIRE(again.rowCount() == 2);
+    CHECK_STR(again.rowText(0), "mira");
+    CHECK_STR(again.rowText(1), "design");
+}
+
+TEST("search: the Files tab lists files; the order turns the messages round") {
+    Harness h;
+    auto   &s = searchFor(h, "the");
+    REQUIRE(s.results().size() > 1);
+    const Ts newest = s.results().front().ts;
+    s.setSort(Backend::SearchSort::Oldest);
+    for (int i = 0; i < 1000 && s.results().empty(); ++i)
+        pump(5);
+    REQUIRE(s.results().size() > 1);
+    CHECK(s.results().back().ts == newest);
+    s.setTab(shell::MessageSearch::Tab::Files);
+    pump();
+    CHECK_FALSE(s.list()->visible());
+    s.setTab(shell::MessageSearch::Tab::Messages); // kept: no second search
+    CHECK(s.rowCount() == s.results().size());
+}
+
+TEST("search: matches are marked whatever the case, a short one at a word's start") {
+    using R = std::vector<std::pair<uint32_t, uint32_t>>;
+    CHECK(shell::searchMatches("Deploy the deployment", {"deploy"}) == R({{0, 6}, {11, 17}}));
+    CHECK(shell::searchMatches("an ocean, an", {"an"}) == R({{0, 2}, {10, 12}}));
+    CHECK(shell::searchMatches("\xC3\x89t\xC3\xA9 ici", {"ici"}) == R({{6, 9}}));
+    CHECK(shell::searchMatches("nothing", {}).empty());
+}
+
+TEST("search: a late match is brought into the snippet") {
+    Harness           h;
+    const std::string filler = [] {
+        std::string s;
+        for (int i = 0; i < 100; ++i)
+            s += "lorem ";
+        return s;
+    }();
+    const std::string cut = shell::searchSnippet(h.store, filler + "needle " + filler, {"needle"});
+    CHECK(cut.find("needle") != std::string::npos);
+    CHECK(str::startsWith(cut, "\xE2\x80\xA6lorem"));
+    CHECK(utf8::countCodePoints(cut) <= 282);
+    CHECK_STR(shell::searchSnippet(h.store, "short\none", {"one"}), "short one");
 }
 
 TEST("search: a result's labels") {

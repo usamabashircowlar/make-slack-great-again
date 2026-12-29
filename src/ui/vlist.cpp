@@ -546,6 +546,10 @@ void VirtualList::layout() {
         }
     }
     _contentDirty = false;
+    if (const float ext = contentExtent(); onExtent && ext != _toldExtent) {
+        _toldExtent = ext;
+        onExtent();
+    }
 }
 
 // ── Scrolling ───────────────────────────────────────────────────────────────

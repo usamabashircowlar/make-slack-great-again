@@ -30,6 +30,8 @@ float estimateItemHeight(const MessageList::Item &it, const model::Message *m) {
     switch (it.kind) {
     case Kind::Day:
         return 32;
+    case Kind::New:
+        return 20;
     case Kind::Divider:
         return 36;
     case Kind::System:

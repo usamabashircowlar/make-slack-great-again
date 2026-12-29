@@ -165,6 +165,27 @@ std::vector<ui::MenuItem> Menus::chatItems(ConvRef c) const {
     return items;
 }
 
+void Menus::showNotify(ConvRef c, ui::RectF anchor) {
+    if (c >= _ctx.store().conversationCount())
+        return;
+    std::vector<ui::MenuItem> items;
+    notifySection(items, _shell.sidebar().level(_ctx.store().conversation(c)));
+    ui::Menu::show(_win, anchor, std::move(items), [this, c](int id) { run(id, c); });
+}
+
+std::string Menus::notifyText(ConvRef c) const {
+    if (c >= _ctx.store().conversationCount())
+        return {};
+    switch (_shell.sidebar().level(_ctx.store().conversation(c))) {
+    case NotifyLevel::Nothing:
+        return tr("Muted");
+    case NotifyLevel::Mentions:
+        return tr("Just mentions");
+    default:
+        return tr("All new posts");
+    }
+}
+
 std::vector<ui::MenuItem> Menus::workspaceItems() const {
     return workspaceItems(Workspace{});
 }

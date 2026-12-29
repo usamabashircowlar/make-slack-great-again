@@ -10,6 +10,8 @@
 #include "base/i18n.h"
 
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 using namespace ui;
 using i18n::arg;
@@ -49,6 +51,18 @@ ThreadPanel::ThreadPanel(Context &ctx) : _ctx(ctx) {
     // The title keeps its width; a narrow header shortens the link chip
     // ("…") instead of squeezing "Thread".
     header->add<Label>(tr("Thread"), Font::BodyBold)->style().noShrink();
+    _where = header->add<Clickable>();
+    _where->style().row().height(28).padding(6, 0).items(Align::Center);
+    _where->style().shrink = 1;
+    _where->setLook({C::None, C::Hover, C::Pressed, C::None, 6});
+    _where->setRole(Role::Button);
+    _whereText = _where->add<Label>("", Font::Small, C::TextMuted);
+    _whereText->setMaxLines(1);
+    _whereText->style().shrink = 1;
+    _where->onClick            = [this] {
+        if (_ctx.openConversation && conversation() != model::kNoConv)
+            _ctx.openConversation(conversation());
+    };
     header->add<View>()->style().flex(1);
     _linkChip = header->add<Clickable>();
     _linkChip->style().row().height(32).padding(8, 0).spacing(6).items(Align::Center);
@@ -81,6 +95,24 @@ ThreadPanel::ThreadPanel(Context &ctx) : _ctx(ctx) {
     _list = add<MessageList>(ctx);
     _list->style().flex(1);
     _list->setTypingRow(false); // the shell's indicator sits above the composer
+    // A short thread's composer follows its last message; a long one's is at
+    // the bottom, the list scrolling above it.
+    _list->list().onExtent = [this] {
+        // Not inside the layout that measured it.
+        if (std::exchange(_fitting, true))
+            return;
+        _ctx.app.platform().post([this, alive = std::weak_ptr<char>(_alive)] {
+            if (alive.expired())
+                return;
+            _fitting      = false;
+            const float h = _list->items().empty() ? 0 : std::ceil(_list->list().contentExtent());
+            const float most = h > 0 ? h : ui::kInf;
+            if (_list->currentStyle().maxH == most)
+                return;
+            _list->style().maxH = most;
+            invalidateLayout();
+        });
+    };
     _typingSlot = add<View>();
     _slot       = add<View>();
     // The composer brings its own margins, as in the channel view (none added here).
@@ -100,6 +132,14 @@ void ThreadPanel::show(ConvRef conv, Ts root) {
     if (conv != conversation() || root != this->root())
         _wanted = false;
     _list->showThread(conv, root);
+    std::string where;
+    if (conv != model::kNoConv) {
+        where = _ctx.store().displayName(conv);
+        if (!where.empty() && !_ctx.store().conversation(conv).isDirect())
+            where.insert(0, "#");
+    }
+    _where->setVisible(!where.empty());
+    _whereText->setText(std::move(where));
     // An agent session's thread is a subagent's run, which a reply goes on to
     // (relayed by the session), or a side conversation branched off it
     // (/btw), which is also a session of its own. A subagent that hasn't
@@ -114,6 +154,10 @@ void ThreadPanel::show(ConvRef conv, Ts root) {
     refreshMute();
     refreshBroadcast();
     refreshLink();
+}
+
+std::string ThreadPanel::whereText() const {
+    return _whereText->text();
 }
 
 void ThreadPanel::refreshLink() {

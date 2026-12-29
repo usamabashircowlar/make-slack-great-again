@@ -113,8 +113,14 @@ struct SlackBackend::Live {
     void                                                     applyPatches();
 
     // ── The presence link ───────────────────────────────────────────────────
-    std::unique_ptr<RtmPresence> rtm;
-    plat::TimerId                selfTimer = 0;
+    std::unique_ptr<RtmPresence>              rtm;
+    plat::TimerId                             selfTimer    = 0;
+    // An app's status on a thread, by "channel thread app": which set it
+    // last, so an older one's timeout leaves a newer one be.
+    static constexpr int64_t                  kAppStatusMs = 2 * 60'000; // Slack's own
+    std::unordered_map<std::string, uint64_t> appStatuses;
+    uint64_t                                  appStatusSeq = 0;
+    void                                      onAppStatus(const json::Value &frame);
 
     // ── Token refresh ───────────────────────────────────────────────────────
     AppConfig                         cfg;
@@ -161,9 +167,14 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             s.user(r).active = active;
             s.usersChanged(r);
         };
+        rtm->onPref = [this](std::string_view name) {
+            if (name == "all_notifications_prefs" || name == "muted_channels")
+                this->b.rereadMutes(); // muted or unmuted on another client
+        };
+        rtm->onAppStatus = [this](const json::Value &frame) { onAppStatus(frame); };
         // A message event brings that conversation's poll forward; the
         // frame itself is not applied (polling delivers, as before).
-        rtm->onMessage = [this](std::string_view channel) {
+        rtm->onMessage   = [this](std::string_view channel) {
             if (const ConvRef c = s.findConversation(channel); c != kNoConv)
                 this->b.onSessionMessage(c);
         };
@@ -177,6 +188,35 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
         });
         later(0, [this] { maybeProactiveRefresh(); });
     }
+}
+
+// {"type":"ai_assistant_status","channel_id","thread_ts","bot_user_id",
+// "status"}: the empty status clears it, usually just before the app's reply.
+void SlackBackend::Live::onAppStatus(const json::Value &frame) {
+    const std::string channel(frame["channel_id"].str()), app(frame["bot_user_id"].str());
+    const ConvRef     c      = s.findConversation(channel);
+    const Ts          thread = model::parseTs(frame["thread_ts"].str());
+    if (c == kNoConv || app.empty())
+        return;
+    const UserRef u = s.internUser(app);
+    if (s.user(u).placeholder)
+        b.resolveUser(u); // the card names it
+    const std::string status(str::trim(frame["status"].str()));
+    const std::string key = str::concat({channel, " ", model::formatTs(thread), " ", app});
+    s.setAppStatus(c, u, thread, status);
+    if (status.empty()) {
+        appStatuses.erase(key);
+        return;
+    }
+    // For a clearing frame that never comes.
+    const uint64_t seq = appStatuses[key] = ++appStatusSeq;
+    later(kAppStatusMs, [this, key, seq, channel, app, thread] {
+        const auto it = appStatuses.find(key);
+        if (it == appStatuses.end() || it->second != seq)
+            return;
+        appStatuses.erase(it);
+        s.setAppStatus(s.findConversation(channel), s.findUser(app), thread, {});
+    });
 }
 
 SlackBackend::Live::~Live() {
@@ -564,6 +604,8 @@ void SlackBackend::refreshAbout(ConvRef conv) {
                     c.name = std::move(info.name);
                 c.topic       = std::move(info.topic);
                 c.purpose     = std::move(info.purpose);
+                c.creator     = info.creator;
+                c.created     = info.created;
                 c.memberCount = info.memberCount ? info.memberCount : c.memberCount;
             });
     });

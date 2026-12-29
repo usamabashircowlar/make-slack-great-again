@@ -14,6 +14,8 @@
 #include "screens/shell/header.h"
 #include "screens/shell/nav_chrome.h"
 #include "screens/shell/shell_text.h"
+#include "screens/shell/activity_page.h"
+#include "screens/shell/dm_list.h"
 #include "screens/shell/sidebar_footer.h"
 #include "screens/shell/sidebar_model.h"
 #include "screens/shell/teammate_page.h"
@@ -929,6 +931,19 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
     };
     _items = items;
     _items->style().padding(0, kTopPad, 0, 0).spacing(0);
+    _dms = add<DmList>(ctx, avatars);
+    _dms->style().flex(1);
+    _dms->setVisible(false);
+    _activity = add<ActivityPage>(ctx, avatars, true);
+    _activity->setVisible(false);
+    _dms->onCompose = [this] {
+        if (onBrowsePeople)
+            onBrowsePeople();
+    };
+    _dms->onMenu = [this](ConvRef conv, PointF at) {
+        if (_menus)
+            _menus->showChat(conv, at);
+    };
     _footer = add<SidebarFooter>(*this, ctx, avatars);
 
     _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {
@@ -2068,7 +2083,40 @@ const ui::View *Sidebar::rowView(ConvRef conv) const {
     return rowFor(conv);
 }
 
+void Sidebar::setMode(Mode m) {
+    if (m == _mode)
+        return;
+    _mode = m;
+    _scroll->setVisible(m == Mode::Sections);
+    _dms->setVisible(m == Mode::Dms);
+    _activity->setVisible(m == Mode::Activity);
+    if (m == Mode::Dms)
+        _dms->refresh();
+    else if (m == Mode::Activity)
+        _activity->open();
+    else
+        revealSelectedAfterLayout();
+    invalidateLayout();
+}
+
+int Sidebar::dmUnread() const {
+    const auto &st = _ctx.store();
+    int         n  = 0;
+    for (ConvRef c = 0; c < st.conversationCount(); ++c)
+        if (st.conversation(c).member && st.conversation(c).isDirect())
+            n += redCount(st.conversation(c));
+    return n;
+}
+
 void Sidebar::focusSelected() {
+    if (dmsShown()) {
+        window()->setFocus(&_dms->field(), true);
+        return;
+    }
+    if (_mode == Mode::Activity) {
+        window()->setFocus(&_activity->scroll(), true);
+        return;
+    }
     ConvRow *r = rowFor(_selected);
     View    *v = !r ? nullptr : r->visible() ? static_cast<View *>(r) : r->section;
     window()->setFocus(v ? v : _scroll, true);
@@ -2125,6 +2173,7 @@ void Sidebar::showNavSelection() {
 }
 
 void Sidebar::select(ConvRef conv) {
+    _dms->select(conv);
     const ConvRef old = _selected;
     _selected         = conv;
     if (conv != kNoConv && _navSelected != Nav::None)

@@ -8,11 +8,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4 && (n%100<12 || n%100>14)) ? 1 : 2);\n"
 
-#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/status_dialog.cpp
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/status_dialog.cpp
 msgid "Today"
 msgstr "Dzisiaj"
 
-#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp
+#: src/base/time.cpp src/app/mrkdwn/mrkdwn.cpp src/app/screens/shell/message_search.cpp
 msgid "Yesterday"
 msgstr "Wczoraj"
 
@@ -1148,7 +1148,7 @@ msgstr "Ładowanie obrazu…"
 msgid "Download"
 msgstr "Pobierz"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell_dialogs.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shell_dialogs.cpp
 msgid "Forward"
 msgstr "Przekaż dalej"
 
@@ -1559,6 +1559,10 @@ msgstr "Zamknij wątek"
 msgid "View thread"
 msgstr "Pokaż wątek"
 
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/threads_page.cpp
+msgid "New"
+msgstr "Nowe"
+
 #: src/app/screens/messages/rows.cpp
 msgid "Sent using %1"
 msgstr "Wysłano za pomocą %1"
@@ -1587,7 +1591,7 @@ msgstr "Przypomnienie — przeterminowane"
 msgid "Reminder — %1"
 msgstr "Przypomnienie — %1"
 
-#: src/app/screens/messages/rows.cpp src/app/screens/shell/saved_page.cpp
+#: src/app/screens/messages/rows.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/saved_page.cpp
 msgid "Saved for later"
 msgstr "Zapisano na później"
 
@@ -1695,7 +1699,7 @@ msgstr "[plik: %1]"
 msgid "untitled"
 msgstr "bez tytułu"
 
-#: src/app/screens/messages/thread_export.cpp src/app/screens/shell/activity_page.cpp
+#: src/app/screens/messages/thread_export.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/message_search.cpp
 msgid "Thread in %1"
 msgstr "Wątek w %1"
 
@@ -1735,7 +1739,7 @@ msgstr "Zapisz wątek"
 msgid "Appearance"
 msgstr "Wygląd"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_details.cpp
 msgid "Notifications"
 msgstr "Powiadomienia"
 
@@ -1787,7 +1791,7 @@ msgstr "Wybierz emotikon"
 msgid "Settings"
 msgstr "Ustawienia"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell_mobile.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shell_mobile.cpp
 msgid "Back"
 msgstr "Wstecz"
 
@@ -1867,7 +1871,7 @@ msgstr "Zegar 12-godzinny (2:34 PM)"
 msgid "24-hour clock (14:34)"
 msgstr "Zegar 24-godzinny (14:34)"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/sidebar.cpp
 msgid "Channels"
 msgstr "Kanały"
 
@@ -1879,7 +1883,7 @@ msgstr "Pokazuj temat kanału pod jego nazwą"
 msgid "In Mattermost, that's the channel header."
 msgstr "W Mattermost jest to nagłówek kanału."
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp src/app/screens/shell/sidebar.cpp src/app/screens/shell/threads_page.cpp
 msgid "Threads"
 msgstr "Wątki"
 
@@ -2955,7 +2959,7 @@ msgstr "Oznacz jako przeczytane"
 msgid "Mark as unread"
 msgstr "Oznacz jako nieprzeczytane"
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Activity"
 msgstr "Aktywność"
 
@@ -2963,7 +2967,7 @@ msgstr "Aktywność"
 msgid "All"
 msgstr "Wszystko"
 
-#: src/app/screens/shell/activity_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/shell.cpp
 msgid "DMs"
 msgstr "DM-y"
 
@@ -2971,7 +2975,7 @@ msgstr "DM-y"
 msgid "Mentions"
 msgstr "Wzmianki"
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/dm_list.cpp src/app/screens/shell/threads_page.cpp
 msgid "Unread only"
 msgstr "Tylko nieprzeczytane"
 
@@ -2983,7 +2987,7 @@ msgstr "Ładowanie aktywności…"
 msgid "Couldn't load activity. Try again later."
 msgstr "Nie udało się załadować aktywności. Spróbuj ponownie później."
 
-#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/threads_page.cpp
+#: src/app/screens/shell/activity_page.cpp src/app/screens/shell/dm_list.cpp src/app/screens/shell/threads_page.cpp
 msgid "You're all caught up."
 msgstr "Wszystko nadrobione."
 
@@ -3039,9 +3043,21 @@ msgstr "Usunięcie canvasu nieudane: %1"
 msgid "Close details"
 msgstr "Zamknij szczegóły"
 
-#: src/app/screens/shell/channel_details.cpp
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
 msgid "Details"
 msgstr "Szczegóły"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "Members"
+msgstr "Członkowie"
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/header.cpp
+msgid "Add people"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp src/app/screens/shell/context_menus.cpp src/app/screens/shell/shell.cpp
+msgid "Leave channel"
+msgstr "Opuść kanał"
 
 #: src/app/screens/shell/channel_details.cpp
 msgid "Not set"
@@ -3063,6 +3079,14 @@ msgstr[1] "%n członkowie"
 msgstr[2] "%n członków"
 
 #: src/app/screens/shell/channel_details.cpp
+msgid "Created by %1 on %2"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp
+msgid "Created by %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_details.cpp
 msgid "A channel needs a name."
 msgstr "Kanał musi mieć nazwę."
 
@@ -3078,13 +3102,13 @@ msgstr "Szczegóły kanału"
 msgid "New group DM"
 msgstr "Nowy grupowy DM"
 
-#: src/app/screens/shell/channel_dialogs.cpp
-msgid "Search for people"
-msgstr "Szukaj osób"
-
 #: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/profile_card.cpp src/app/screens/shell/saved_page.cpp
 msgid "Message"
 msgstr "Wiadomość"
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Search for people"
+msgstr "Szukaj osób"
 
 #: src/app/screens/shell/channel_dialogs.cpp
 msgid "%n person"
@@ -3101,7 +3125,7 @@ msgstr "Szukaj kanałów"
 msgid "Create Channel"
 msgstr "Utwórz kanał"
 
-#: src/app/screens/shell/channel_dialogs.cpp
+#: src/app/screens/shell/channel_dialogs.cpp src/app/screens/shell/message_search.cpp
 msgid "People"
 msgstr "Osoby"
 
@@ -3161,6 +3185,14 @@ msgstr "członkowie"
 msgid "Joined"
 msgstr "Dołączono"
 
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add people to %1"
+msgstr ""
+
+#: src/app/screens/shell/channel_dialogs.cpp
+msgid "Add"
+msgstr ""
+
 #: src/app/screens/shell/composer.cpp
 msgid "Message sent"
 msgstr "Wiadomość wysłana"
@@ -3189,7 +3221,7 @@ msgstr "Podkreślenie"
 msgid "Strikethrough"
 msgstr "Przekreślenie"
 
-#: src/app/screens/shell/composer.cpp
+#: src/app/screens/shell/composer.cpp src/app/screens/shell/message_search.cpp
 msgid "Link"
 msgstr "Link"
 
@@ -3408,10 +3440,6 @@ msgid "Conversation details"
 msgstr "Szczegóły rozmowy"
 
 #: src/app/screens/shell/context_menus.cpp
-msgid "Leave channel"
-msgstr "Opuść kanał"
-
-#: src/app/screens/shell/context_menus.cpp
 msgid "Leave conversation"
 msgstr "Opuść rozmowę"
 
@@ -3524,12 +3552,52 @@ msgid "Close conversation"
 msgstr "Zamknij rozmowę"
 
 #: src/app/screens/shell/context_menus.cpp
+msgid "Muted"
+msgstr ""
+
+#: src/app/screens/shell/context_menus.cpp
 msgid "Log out from %1"
 msgstr "Wyloguj z %1"
 
 #: src/app/screens/shell/context_menus.cpp
 msgid "Sort"
 msgstr "Sortuj"
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "now"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "%1 min"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp src/app/screens/shell/sidebar.cpp
+msgid "Direct messages"
+msgstr "Wiadomości bezpośrednie"
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "Unreads"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "New message"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "Find a DM…"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "You: %1"
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "No direct messages found."
+msgstr ""
+
+#: src/app/screens/shell/dm_list.cpp
+msgid "No direct messages yet."
+msgstr ""
 
 #: src/app/screens/shell/files_page.cpp
 msgid "Go to message"
@@ -3570,10 +3638,6 @@ msgstr "GIPHY odrzuciło ten klucz API."
 #: src/app/screens/shell/header.cpp
 msgid "View members"
 msgstr "Zobacz członków"
-
-#: src/app/screens/shell/header.cpp
-msgid "Members"
-msgstr "Członkowie"
 
 #: src/app/screens/shell/header.cpp
 msgid "Find members"
@@ -3619,7 +3683,7 @@ msgstr "Aktywny"
 msgid "Away"
 msgstr "Nieobecny"
 
-#: src/app/screens/shell/header.cpp
+#: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp
 msgid "Messages"
 msgstr "Wiadomości"
 
@@ -3627,7 +3691,7 @@ msgstr "Wiadomości"
 msgid "Add canvas"
 msgstr "Dodaj canvas"
 
-#: src/app/screens/shell/header.cpp
+#: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp
 msgid "Files"
 msgstr "Pliki"
 
@@ -3779,8 +3843,100 @@ msgid "Only in this chat"
 msgstr "Tylko w tym czacie"
 
 #: src/app/screens/shell/message_search.cpp
+msgid "Most relevant"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Newest"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Oldest"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "From"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "In"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Date"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Has"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Type something to search for."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No files found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Too many searches. Try again in a minute."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Search failed. Try again later."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
 msgid "No results found."
 msgstr "Nie znaleziono wyników."
+
+#: src/app/screens/shell/message_search.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/shortcuts.cpp
+msgid "Search everywhere"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Not joined"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No channels found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "No people found."
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 7 days"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 30 days"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Last 12 months"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Any time"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "File"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Reaction"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "Pin"
+msgstr ""
+
+#: src/app/screens/shell/message_search.cpp
+msgid "In a thread"
+msgstr ""
 
 #: src/app/screens/shell/overview_page.cpp src/app/screens/shell/shell.cpp
 msgid "Couldn't find the message."
@@ -3826,7 +3982,7 @@ msgstr "Brak wyników w %1. Inne workspace’y mają pasujące."
 msgid "Reminder set for %1"
 msgstr "Ustawiono przypomnienie na %1"
 
-#: src/app/screens/shell/saved_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/saved_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Saved messages"
 msgstr "Zapisane wiadomości"
 
@@ -3846,7 +4002,7 @@ msgstr "w wątku"
 msgid "Send now"
 msgstr "Wyślij teraz"
 
-#: src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/sidebar.cpp
+#: src/app/screens/shell/scheduled_page.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/sidebar.cpp
 msgid "Scheduled messages"
 msgstr "Zaplanowane wiadomości"
 
@@ -3975,8 +4131,16 @@ msgid "Reconnect to send messages"
 msgstr "Połącz ponownie, aby wysyłać wiadomości"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Search messages, files, channels and people"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "msga"
 msgstr "msga"
+
+#: src/app/screens/shell/shell.cpp
+msgid "History"
+msgstr ""
 
 #: src/app/screens/shell/shell.cpp
 msgid "Pin window on top"
@@ -3999,6 +4163,14 @@ msgid "Add workspace"
 msgstr "Dodaj workspace"
 
 #: src/app/screens/shell/shell.cpp
+msgid "Home"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "Later"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
 msgid "Slack sign-in expired. Showing cached messages."
 msgstr "Logowanie do Slacka wygasło. Wyświetlane są wiadomości z pamięci podręcznej."
 
@@ -4013,6 +4185,18 @@ msgstr "Te same klucze aplikacji działają na innym urządzeniu i ciągle przer
 #: src/app/screens/shell/shell.cpp
 msgid "How to solve this?"
 msgstr "Jak to rozwiązać?"
+
+#: src/app/screens/shell/shell.cpp
+msgid "Notifications: %1"
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp
+msgid "Leave %1? You'll stop getting its messages. To come back to a private channel, someone has to add you."
+msgstr ""
+
+#: src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "Wyjdź"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Submitting notification to macOS…"
@@ -4037,6 +4221,10 @@ msgstr "Twoja sesja wygasła. Kliknij, aby zalogować się ponownie."
 #: src/app/screens/shell/shell.cpp
 msgid "Your %1 session has expired. Click to sign in again."
 msgstr "Twoja sesja %1 wygasła. Kliknij, aby zalogować się ponownie."
+
+#: src/app/screens/shell/shell.cpp
+msgid "Recent"
+msgstr ""
 
 #: src/app/screens/shell/shell.cpp
 msgid "Point at a sent message, or choose one with Tab and the arrow keys, then press %1."
@@ -4488,10 +4676,6 @@ msgstr "Oznaczone gwiazdką"
 #: src/app/screens/shell/sidebar.cpp src/app/screens/shell/teammate_page.cpp
 msgid "Sessions"
 msgstr "Sesje"
-
-#: src/app/screens/shell/sidebar.cpp
-msgid "Direct messages"
-msgstr "Wiadomości bezpośrednie"
 
 #: src/app/screens/shell/sidebar.cpp
 msgid "Agents & apps"
@@ -4969,10 +5153,6 @@ msgid "%1 and you"
 msgstr "%1 i Ty"
 
 #: src/app/screens/shell/threads_page.cpp
-msgid "New"
-msgstr "Nowe"
-
-#: src/app/screens/shell/threads_page.cpp
 msgid "Show 1 more reply"
 msgstr "Pokaż jeszcze 1 odpowiedź"
 
@@ -5107,10 +5287,6 @@ msgstr "Czy na pewno chcesz wyjść?"
 #: src/app/screens/shell/workflow_form.cpp
 msgid "It looks like you're still working on this. You may lose the info you've entered so far if you leave now."
 msgstr "Wygląda na to, że nadal nad tym pracujesz. Jeśli teraz wyjdziesz, możesz stracić wprowadzone dane."
-
-#: src/app/screens/shell/workflow_form.cpp
-msgid "Leave"
-msgstr "Wyjdź"
 
 #: src/app/screens/shell/workflow_form.cpp
 msgid "Choose an option"
@@ -5249,6 +5425,22 @@ msgstr "Temat"
 #: src/app/slack/slack_actions.cpp
 msgid "You don't have permission to change this."
 msgstr "Nie masz uprawnień, aby to zmienić."
+
+#: src/app/slack/slack_actions.cpp
+msgid "You don't have permission to add people to this channel."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Join the channel first, then add people."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "The channel is archived."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "%1 of %2 people couldn't be added: %3"
+msgstr ""
 
 #: src/app/slack/slack_actions.cpp
 msgid "Could not update profile: %1"

@@ -182,6 +182,15 @@ public:
         fitRows(expected);
         _list->setVisible(false);
     }
+    void offerAdd(prim::Fn<void()> add_) {
+        auto *b = add<Button>(tr("Add people"), Button::Kind::Secondary, Button::Form::Small);
+        b->style().alignSelf(Align::Start).margins(4, 0, 4, 4);
+        b->onClick = [this, add_ = std::move(add_)] {
+            auto go = add_; // this popup goes with close()
+            close();
+            go();
+        };
+    }
     void setMembers(std::vector<model::UserRef> ids) {
         const auto &st = _ctx.store();
         std::erase_if(ids, [&](model::UserRef u) { return u >= st.userCount(); });
@@ -328,9 +337,21 @@ ConvHeader::ConvHeader(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _av
     _title->setHitTransparent(true);
     heading->add<View>()->style().flex(1);
 #else
-    _title = heading->add<Label>("", Font::HeaderTitle);
+    auto *name = heading->add<Clickable>();
+    name->setLook({C::None, C::Hover, C::Pressed, C::None, 6});
+    name->setRole(Role::Button);
+    name->setTooltip(tr("Details"));
+    name->style().row().height(32).padding(6, 0).margins(-6, 0, 0, 0).items(Align::Center);
+    name->style().shrink = 1;
+    name->onClick        = [this, name] {
+        if (onTitle)
+            onTitle(name->windowRect());
+    };
+    _title = name->add<Label>("", Font::HeaderTitle);
     _title->setMaxLines(1);
-    _title->style().flex(1).shrink = 1;
+    _title->setHitTransparent(true);
+    _title->style().shrink = 1;
+    heading->add<View>()->style().flex(1);
 #endif
     // The jobs: after the name (its flex pushes them to the actions); on
     // macOS first among the actions.
@@ -504,6 +525,8 @@ void ConvHeader::openMembers(RectF anchor) {
         _ctx, _avatars, c.kind == ConvKind::Group ? uint32_t(c.members.size()) : c.memberCount
     );
     auto *raw = p.get();
+    if (onAddPeople && !c.isDirect() && c.member && _ctx.backend().capabilities().addMembers)
+        p->offerAdd([this, conv = _conv] { onAddPeople(conv); });
     p->setAnchor(anchor, Popup::Place::Below);
     w->showPopup(std::move(p));
     raw->search().focus();

@@ -29,7 +29,10 @@ public:
     using Filter = model::Backend::ActivityFilter;
     using Item   = model::Backend::ActivityItem;
 
-    ActivityPage(screens::Context &ctx, Avatars &avatars);
+    // `column`: in the sidebar's place, as a list the conversation or thread
+    // picked in it opens beside (narrow: no card, less padding, and it
+    // follows new activity by itself).
+    ActivityPage(screens::Context &ctx, Avatars &avatars, bool column = false);
 
     // (Re)loads the first page of the current tab. Every time the page is
     // brought to front.
@@ -54,10 +57,15 @@ public:
     void        activate(size_t i);   // a click on the item
     void        toggleRead(size_t i); // its "Mark as read" / "Mark as unread"
     void        showMore();           // "Show more"
+    // The item opened last is marked while what it opened is beside the
+    // list; this unmarks it.
+    void        clearOpened();
 
 private:
     void reload();
     void loadPage(std::string cursor);
+    void refreshFirstPage(); // new items, without the rows going meanwhile
+    void markOpened();
     void rebuild() override;
     void addRows(size_t from); // rows for _items[from..], after what is shown
     void onChange(const model::Change &ch) override;
@@ -71,6 +79,9 @@ private:
     Filter             _filter     = Filter::All;
     bool               _unreadOnly = false;
     std::string        _nextCursor;
+    std::string        _openKey; // the marked item's
+    bool               _column     = false;
+    int                _seenUnread = 0; // Store::unreadActivity at the last look
     bool               _loading    = false;
     uint32_t           _generation = 0; // the load an answer belongs to
     uint64_t           _namedRev   = 0; // Store::namedRevision the rows were built at

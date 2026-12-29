@@ -15,7 +15,7 @@
 
 namespace screens {
 
-enum RowKind : int { kRowFull, kRowGrouped, kRowDay, kRowSystem, kRowDivider };
+enum RowKind : int { kRowFull, kRowGrouped, kRowDay, kRowSystem, kRowDivider, kRowNew };
 
 // Children laid out left to right, wrapping onto new lines (reaction pills).
 class FlowRow : public ui::View {
@@ -194,14 +194,24 @@ private:
     ui::Label *_label;
 };
 
-// Thread mode: "3 replies ———".
+// "———— New": what follows came after I last read here.
+class NewRow : public ui::View {
+public:
+    NewRow();
+};
+
+// Thread mode: "3 replies ———", under the root; red and ending in "New"
+// when all of them are.
 class DividerRow : public ui::View {
 public:
     DividerRow();
     void setText(std::string s) { _label->setText(std::move(s)); }
+    void setNew(bool on);
 
 private:
     ui::Label *_label;
+    ui::View  *_line, *_newLine;
+    ui::Label *_new;
 };
 
 } // namespace screens

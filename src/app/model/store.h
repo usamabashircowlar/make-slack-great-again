@@ -457,6 +457,9 @@ public:
     // ── Typing ──────────────────────────────────────────────────────────────
     // sinceMs: an agent "thinking" since then (Typing::sinceMs); 0 = typing.
     void setTyping(ConvRef c, UserRef u, Ts thread, bool on, int64_t sinceMs = 0);
+    // An app's status on a thread ("is working…"; "" = done), kept with who
+    // is typing (Typing::status).
+    void setAppStatus(ConvRef c, UserRef u, Ts thread, std::string status);
     const std::vector<Typing> &typing(ConvRef c) const;
 
     // ── Background jobs ─────────────────────────────────────────────────────
