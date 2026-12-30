@@ -23,7 +23,8 @@ public:
     Screen(Picture picture, Ended ended);
     ~Screen(); // stops it; no callback follows. Not from inside one.
     // Shows the picker and returns at once. Both callbacks come from threads
-    // of its own. $MSGA_HUDDLE_SCREEN_NODE: that PipeWire node, unasked (tests).
+    // of its own. $MSGA_HUDDLE_SCREEN_NODE: that PipeWire node, unasked, after
+    // $MSGA_HUDDLE_THINK seconds (tests).
     void start();
 
     // What was picked, once pictures come: a whole monitor, and where it is on

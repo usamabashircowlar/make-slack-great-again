@@ -126,12 +126,17 @@ void Call::share(Seat seat, std::string helper) {
             )
         );
     _engine->send("screen");
+    // While the user looks at the picker, everything that shows nothing yet:
+    // the signaling, the relay, an offer the engine keeps back. The server is
+    // an ocean away for many, and each step a trip there.
+    begin();
 }
 
 void Call::begin() {
     _troubleSince = base::monotonicMs();
     _tickTimer    = _app.addTimer(std::min(_t.pingMs, 1000), true, [this] { tick(); });
-    setState(State::Connecting);
+    if (!_share)
+        setState(State::Connecting);
     attempt();
 }
 
@@ -179,6 +184,7 @@ void Call::attempt() {
     _attemptAt = _heardAt = base::monotonicMs();
     _pings                = 0;
     _stale                = true;
+    _joined               = false;
     _ws                   = std::make_unique<net::WebSocket>(_app);
     _ws->onOpen           = [this] { send(chime::join(nowMs())); };
     _ws->onBinary         = [this](std::string m) { onFrame(m); };
@@ -200,6 +206,17 @@ void Call::attempt() {
 void Call::retry(const char *why) {
     if (_state == State::Ended || _retryTimer)
         return;
+    if (_share && _state == State::Joining && _engine) {
+        // Nobody chose yet, and a choice may take minutes: just the line again.
+        LOG_INFO("huddle", "signaling again before a screen is picked: %s", why);
+        retire(_app, _ws);
+        _joined     = false;
+        _retryTimer = _app.addTimer(_t.retryMs, false, [this] {
+            _retryTimer = 0;
+            attempt();
+        });
+        return;
+    }
     if (_share) {
         LOG_INFO("huddle", "the shared screen ends: %s", why);
         return end("share");
@@ -235,7 +252,8 @@ void Call::tick() {
         return;
     if (now - _heardAt > _t.silenceMs)
         return retry("no answer");
-    if (_state != State::Live && now - _attemptAt > _t.connectMs)
+    if (_state != State::Live && !(_share && _state == State::Joining) &&
+        now - _attemptAt > _t.connectMs)
         return retry("too slow");
     if (_ws->isOpen() && now - _attemptAt >= int64_t(_pings + 1) * _t.pingMs)
         send(chime::pingPong(nowMs(), false, ++_pings));
@@ -434,7 +452,10 @@ void Call::onFrame(std::string_view message) {
     }
     switch (f.type) {
     case chime::Type::JoinAck:
-        _turn = std::move(f.turn);
+        _turn   = std::move(f.turn);
+        _joined = true;
+        if (!_heldOffer.empty()) // made while the line was down
+            onLine(std::exchange(_heldOffer, {}));
         break;
     case chime::Type::Index: // the first one says the meeting is ready
         if (!_media && !_turn.uris.empty())
@@ -529,7 +550,9 @@ void Call::onLine(const std::string &line) {
     const size_t           space = line.find(' ');
     const std::string_view word  = std::string_view(line).substr(0, space);
     const std::string      arg   = space == std::string::npos ? "" : line.substr(space + 1);
-    if (word == "offer") { // B64 SENDING IDS
+    if (word == "offer" && !_joined) {
+        _heldOffer = line;
+    } else if (word == "offer") { // B64 SENDING IDS
         const auto  parts = str::split(arg, ' ');
         std::string sdp;
         if (parts.size() < 3 || !crypto::base64Decode(parts[0], &sdp))
@@ -561,8 +584,8 @@ void Call::onLine(const std::string &line) {
                 arg.c_str(), "%d %d %d %d %d", &monitor, &_place.x, &_place.y, &_place.w, &_place.h
             ) == 5)
             _place.monitor = monitor != 0;
-        if (_state == State::Joining)
-            begin();
+        _attemptAt = _troubleSince = base::monotonicMs(); // the clock runs from the choice
+        setState(State::Connecting);
     } else if (word == "screen-off") {
         LOG_INFO("huddle", "the shared screen: %s", arg.c_str());
         end(arg == "cancelled" || arg == "ended" ? "" : "screen");

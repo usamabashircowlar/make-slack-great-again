@@ -2,7 +2,7 @@
  * the way a desktop does (it drives, the memory is shared, BGRx). Prints
  * "NODE id". White top half, black bottom half, 2560x1440, with a line that
  * moves. A window's crop when an argument is given: only 800x600 of it counts,
- * from (100, 700) on.
+ * from (100, 700) on; "busy": all small print instead.
  *   cc fake_screen.c $(pkg-config --cflags --libs libpipewire-0.3) */
 #include <pipewire/pipewire.h>
 #include <spa/param/video/format-utils.h>
@@ -13,7 +13,7 @@
 #define H 1440
 static struct pw_main_loop *loop;
 static struct pw_stream    *stream;
-static int                  tick, crop;
+static int                  tick, crop, busy;
 
 static void state(void *d, enum pw_stream_state o, enum pw_stream_state now, const char *e) {
     (void)d, (void)o, (void)e;
@@ -43,10 +43,19 @@ static void process(void *d) {
     if (!b)
         return;
     struct spa_data *s = &b->buffer->datas[0];
-    if (s->data) {
+    if (s->data && busy) { /* like small text: every picture costs the encoder */
+        static uint32_t page[W * H];
+        if (!page[0])
+            for (int i = 0; i < W * H; ++i)
+                page[i] = (((unsigned)(i % W / 3) * 2654435761u ^ (unsigned)(i / W / 4) * 40503u) >> 13 & 3) ? 0xFFFFFFFFu : 0xFF202020u;
+        memcpy(s->data, page, sizeof page);
+        memset((char *)s->data + (size_t)(tick * 8 % H) * W * 4, 128, W * 4);
+    } else if (s->data) {
         memset(s->data, 255, W * H / 2 * 4);
         memset((char *)s->data + W * H / 2 * 4, 0, W * H / 2 * 4);
         memset((char *)s->data + (size_t)(tick * 8 % H) * W * 4, 128, W * 4);
+    }
+    if (s->data) {
         s->chunk->offset = 0;
         s->chunk->stride = W * 4;
         s->chunk->size   = W * H * 4;
@@ -67,7 +76,8 @@ int main(int argc, char **argv) {
     static const struct pw_stream_events ev = {
         PW_VERSION_STREAM_EVENTS, .state_changed = state, .param_changed = param, .process = process};
     pw_init(&argc, &argv);
-    crop   = argc > 1;
+    busy   = argc > 1 && !strcmp(argv[1], "busy");
+    crop   = argc > 1 && !busy;
     loop   = pw_main_loop_new(NULL);
     stream = pw_stream_new_simple(pw_main_loop_get_loop(loop), "fake-screen",
         pw_properties_new(PW_KEY_MEDIA_CLASS, "Video/Source", PW_KEY_NODE_NAME, "fake-screen", NULL), &ev, NULL);

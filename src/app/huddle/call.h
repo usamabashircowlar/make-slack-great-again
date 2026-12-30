@@ -78,7 +78,8 @@ public:
     void connect(Seat seat, std::string helper);
     // Instead of connect(): shares a screen into the meeting I have `seat` in,
     // as a second participant beside me (that is how Chime does it). The
-    // desktop's picker comes first (Joining); nothing is sent before a choice.
+    // desktop's picker comes first (Joining); nobody sees anything of it before
+    // a choice, though the connection is prepared meanwhile.
     // Ends without an error when it is cancelled or stopped from the desktop,
     // and rather than connecting again when the line drops: the picker would
     // come back unasked.
@@ -183,6 +184,8 @@ private:
     Devices                  _prefer;
     Sharing                  _sharing       = Sharing::Nothing;
     bool                     _sharesMonitor = false;
+    bool                     _joined        = false; // the server knows us: it takes an offer
+    std::string              _heldOffer;
     std::vector<std::string> _drawable; // attendees whose screens we may draw on
     int                      _mic = -1, _speaker = -1;
     bool                     _muted = false, _talking = false, _stale = false;

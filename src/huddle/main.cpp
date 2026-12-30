@@ -421,8 +421,9 @@ private:
 // last picture is sent again now and then: someone who joins sees it too.
 class SharedScreen : public AdaptedVideoTrackSource {
 public:
-    explicit SharedScreen(Slot *preview)
-        : _preview(preview),
+    // `on` runs once, with the first picture.
+    SharedScreen(Slot *preview, std::function<void()> on)
+        : _preview(preview), _whenOn(std::move(on)),
           _screen(
               [this](const uint8_t *px, int stride, int w, int h, bool redFirst) {
                   take(px, stride, w, h, redFirst);
@@ -479,6 +480,7 @@ private:
             const huddle::Screen::Place at = _screen.place();
             say("screen-on " + std::to_string(at.monitor) + " " + std::to_string(at.x) + " " +
                 std::to_string(at.y) + " " + std::to_string(at.w) + " " + std::to_string(at.h));
+            _whenOn();
         }
         if (now - _sentAt >= kFastestMs)
             sendLast(now);
@@ -504,6 +506,7 @@ private:
     }
 
     Slot                     *_preview;
+    std::function<void()>     _whenOn;
     Mutex                     _mutex;
     scoped_refptr<I420Buffer> _last;
     std::atomic<int64_t>      _sentAt{0};
@@ -539,6 +542,11 @@ public:
         if (!made.ok())
             return say(std::string("error peer: ") + made.error().message());
         _pc = made.MoveValue();
+        // WebRTC feels its way up from 300 kbit/s: a screen's first picture
+        // would take seconds. The estimate corrects this at once if need be.
+        BitrateSettings rate;
+        rate.start_bitrate_bps = (_shared ? huddle::frames::kScreenKbps : 1000) * 1000;
+        _pc->SetBitrate(rate);
         AudioOptions o;
         o.echo_cancellation = o.noise_suppression = o.auto_gain_control = o.highpass_filter = true;
         _mic = factory.CreateAudioTrack("mic", factory.CreateAudioSource(o).get());
@@ -566,7 +574,13 @@ public:
         if (_shared)
             return;
         _slots[0].asIs();
-        _shared = make_ref_counted<SharedScreen>(&_slots[0]);
+        _shared = make_ref_counted<SharedScreen>(&_slots[0], [this] {
+            _signaling->PostTask([this] { // the offer was ready before the choice
+                _picked = true;
+                if (std::exchange(_held, false))
+                    sendOffer();
+            });
+        });
         _shared->start();
         _cameraOn = true; // it goes where the camera would
         negotiate();
@@ -750,6 +764,10 @@ private:
         return static_cast<VideoTrackInterface *>(s.tr->receiver()->track().get());
     }
     void sendOffer() {
+        if (_shared && !_picked) { // nothing goes out before a screen was picked
+            _held = true;
+            return;
+        }
         std::string sdp, ids;
         _pc->local_description()->ToString(&sdp);
         for (const auto &t : _pc->GetTransceivers()) { // in the order of the sections
@@ -792,6 +810,7 @@ private:
     std::vector<Watch>                     _wanted;
     std::atomic<bool>                      _cameraOn{false};
     bool                                   _started = false, _busy = false, _again = false;
+    bool                                   _picked = false, _held = false; // a shared screen's
 };
 
 void listDevices(AudioDeviceModule &adm) {

@@ -467,7 +467,9 @@ struct Screen::Impl {
         if (pw.load()) {
             int         fd   = -1;
             const char *test = std::getenv("MSGA_HUDDLE_SCREEN_NODE");
-            uint32_t    node = test ? uint32_t(std::atoi(test)) : pick(&fd, &why);
+            if (const char *think = std::getenv("MSGA_HUDDLE_THINK"); test && think)
+                ::sleep(uint32_t(std::atoi(think)));
+            uint32_t node = test ? uint32_t(std::atoi(test)) : pick(&fd, &why);
             if (node && !stop) {
                 why = "the screen could not be opened";
                 if (play(node, fd)) {

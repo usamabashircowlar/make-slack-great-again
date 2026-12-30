@@ -207,6 +207,10 @@ def picture(slot, colour, w=320, h=180):
         pass  # not given any memory
 
 
+def offer():
+    print('offer ' + base64.b64encode(b'v=0\no=- 1 2').decode() + ' 0 -', flush=True)
+
+
 def repeat():
     while True:
         time.sleep(.3)
@@ -218,11 +222,14 @@ def helper():
     log(path, 'engine-start ' + ' '.join(sys.argv[1:]))
     print(os.environ.get('FAKE_DEVICES', 'mic 1 Headset;speaker 2 Speakers;camera 0 Webcam')
           .replace(';', '\n') + '\ndevices-end', flush=True)
+    picked = held = False
     for line in sys.stdin:
         line = line.strip()
         log(path, 'engine ' + line)
-        if line == 'go':
-            print('offer ' + base64.b64encode(b'v=0\no=- 1 2').decode() + ' 0 -', flush=True)
+        if line == 'go' and '--silent' in sys.argv and not picked:
+            held = True
+        elif line == 'go':
+            offer()
         elif line.startswith('answer '):
             print('state connected\nlevel 40', flush=True)
             if '--silent' in sys.argv:  # the real one repeats the screen's picture
@@ -232,9 +239,12 @@ def helper():
                 picture(int(one.split(':')[0]), 0xFFCC2200)
         elif line == 'screen':
             how = os.environ.get('FAKE_SCREEN', '')
-            time.sleep(.1)  # the user chooses
+            time.sleep(float(os.environ.get('FAKE_CHOICE', '.1')))  # the user chooses
             print('screen-off ' + how if how else 'screen-on', flush=True)
             if not how:
+                picked = True
+                if held:
+                    offer()
                 picture(0, 0xFF11AA44)
         elif line == 'camera 7':
             print('camera-off busy', flush=True)

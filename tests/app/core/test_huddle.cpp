@@ -314,7 +314,7 @@ TEST("call: a screen is shared beside me, once something was picked") {
         share.share(seat(c, "/quiet"), FAKE_CHIME_SCRIPT);
         CHECK(share.state() == State::Joining);
         CHECK(pumpUntil([&] { return c.has("engine screen"); }));
-        CHECK(!c.has("open")); // nothing goes out before the choice
+        CHECK(!c.has("subscribe")); // nobody sees anything before the choice
         REQUIRE(pumpUntil([&] { return share.state() == State::Live; }));
         CHECK(c.has("engine-start --silent")); // no second microphone, no echo
         CHECK(c.has("_aws_wt_session, secret-token#content"));
