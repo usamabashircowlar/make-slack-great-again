@@ -155,6 +155,7 @@ struct Screen::Impl {
     DBusConnection *bus = nullptr;
     std::string     session; // its object path
     int             tokens = 0;
+    Place           place; // set before the first picture
 
     // A portal call that answers later, with a Response signal. Empty: it
     // failed, was cancelled, or we are stopping; `why` says which.
@@ -258,6 +259,28 @@ struct Screen::Impl {
         dbus_uint32_t node = 0;
         dbus_message_iter_recurse(&streams, &one);
         dbus_message_iter_get_basic(&one, &node);
+        dbus_message_iter_next(&one);
+        DBusMessageIter about, pair;
+        if (lookup(one, "source_type", &about)) {
+            dbus_uint32_t kind = 0;
+            dbus_message_iter_get_basic(&about, &kind);
+            place.monitor = kind == 1;
+        }
+        const auto two = [&](const char *key, int *a, int *b) { // (ii)
+            dbus_int32_t v = 0;
+            if (!lookup(one, key, &about) ||
+                dbus_message_iter_get_arg_type(&about) != DBUS_TYPE_STRUCT)
+                return false;
+            dbus_message_iter_recurse(&about, &pair);
+            dbus_message_iter_get_basic(&pair, &v);
+            *a = v;
+            dbus_message_iter_next(&pair);
+            dbus_message_iter_get_basic(&pair, &v);
+            *b = v;
+            return true;
+        };
+        if (two("position", &place.x, &place.y))
+            two("size", &place.w, &place.h);
 
         Message open(dbus_message_new_method_call(kDest, kPath, kCast, "OpenPipeWireRemote"));
         DBusMessageIter it;
@@ -492,6 +515,10 @@ struct Screen::Impl {
 Screen::Screen(Picture picture, Ended ended) : _impl(new Impl) {
     _impl->picture = std::move(picture);
     _impl->ended   = std::move(ended);
+}
+
+Screen::Place Screen::place() const {
+    return _impl->place;
 }
 
 Screen::~Screen() {

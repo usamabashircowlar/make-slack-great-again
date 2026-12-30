@@ -3,6 +3,7 @@
 // It shows what it is given (shell_huddle.cpp); pictures arrive by slot.
 #pragma once
 
+#include "app/huddle/strokes.h"
 #include "ui/ui.h"
 
 #include "prim/fn.h"
@@ -21,8 +22,10 @@ public:
         std::string name, avatar;
         int         slot    = -1; // their pictures'; -1 = no camera on
         bool        talking = false, muted = false;
-        bool        screen                           = false; // a shared screen, not a face
-        bool        own                              = false; // …mine: shown small, for me to check
+        bool        screen = false;  // a shared screen, not a face
+        std::string attendee;        // whose
+        bool        mayDraw = false; // on the shared screen, with the mouse
+        bool        own     = false; // …mine: shown small, for me to check
         bool        operator==(const Person &) const = default;
     };
     struct Look {
@@ -34,13 +37,18 @@ public:
     explicit HuddleStage(Avatars &avatars);
     ~HuddleStage() override;
 
-    void        show(Look look);
-    const Look &look() const { return _look; }
+    void                                  show(Look look);
+    const Look                           &look() const { return _look; }
     // A new picture for a slot (huddle::Call::onPicture); copied.
-    void        picture(int slot, const uint32_t *pixels, int w, int h);
+    void                                  picture(int slot, const uint32_t *pixels, int w, int h);
+    // Someone's line on the screen `d.item` shares.
+    void                                  draw(const std::string &who, const huddle::Draw &d);
+    // Mine: for the others (it is drawn here already).
+    prim::Fn<void(const huddle::Draw &d)> onDraw;
+    int                                   hue = 0; // my colour
     // Whether that slot has one on screen (tests).
-    bool        hasPicture(int slot) const;
-    ui::RectF   tileRect(size_t i) const;
+    bool                                  hasPicture(int slot) const;
+    ui::RectF                             tileRect(size_t i) const;
 
     prim::Fn<void()>                       onMute, onCamera, onShare, onLeave, onClose, onMaximize;
     // The strip on top with the title, maximize and close: ours to draw, as

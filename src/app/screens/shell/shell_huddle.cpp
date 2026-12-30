@@ -6,7 +6,9 @@
 #include "screens/shell/shell_huddle.h"
 
 #include "app/media/sounds.h"
+#include "app/huddle/overlay.h"
 #include "base/i18n.h"
+#include "base/process.h"
 #include "base/str.h"
 #include "base/time.h"
 #include "screens/shell/header.h"
@@ -163,6 +165,18 @@ void Shell::startHuddle(const std::string &key, const std::string &convId) {
         if (_huddles->stage)
             _huddles->stage->picture(slot, px, w, ht);
     };
+    h.hue          = int(base::monotonicMs() % 360);
+    h.call->onDraw = [this](const std::string &who, const huddle::Draw &d) {
+        Huddles &h = *_huddles;
+        if (!h.call)
+            return;
+        if (d.item == h.call->seat().attendee) { // on mine
+            if (h.overlay)
+                h.overlay->send(huddle::overlayLine(who, d));
+        } else if (h.stage) {
+            h.stage->draw(who, d);
+        }
+    };
     h.clock = _ctx.app.addTimer(1000, true, [this] { refreshHuddle(); });
     backendFor(*r).joinHuddle(
         c,
@@ -225,6 +239,9 @@ void Shell::huddleSoon() {
         if (alive.expired())
             return;
         _huddles->refreshing = false;
+        if (_huddles->share && _huddles->share->state() == huddle::Call::State::Live &&
+            !std::exchange(_huddles->shareTold, true))
+            shareLive();
         if (_huddles->share && _huddles->share->state() == huddle::Call::State::Ended) {
             const std::string why = endedText(_huddles->share->error());
             shareScreen(false);
@@ -327,6 +344,9 @@ void Shell::shareScreen(bool on) {
     if (!on) {
         if (!h.share)
             return;
+        h.overlay.reset();
+        if (h.call)
+            h.call->setSharing(huddle::Call::Sharing::Nothing, false);
         h.share->onChanged = nullptr;
         h.share->onPicture = nullptr;
         h.share->leave();
@@ -336,6 +356,7 @@ void Shell::shareScreen(bool on) {
     if (h.share || !h.call || h.call->state() != huddle::Call::State::Live)
         return;
     h.share            = std::make_unique<huddle::Call>(_ctx.app.platform());
+    h.shareTold        = false;
     h.share->onChanged = [this] { huddleSoon(); };
     h.share->onPicture = [this](int slot, const uint32_t *px, int w, int ht) {
         if (_huddles->stage && slot == 0)
@@ -345,6 +366,35 @@ void Shell::shareScreen(bool on) {
     const huddle::Seat &seat = h.call->seat();
     h.share->share(seat, huddle::Engine::find());
     refreshHuddle();
+}
+
+void Shell::shareLive() {
+    using Sharing                 = huddle::Call::Sharing;
+    Huddles                   &h  = *_huddles;
+    const huddle::SharedPlace &at = h.share->sharedPlace();
+    h.call->setSharing(Sharing::NoDrawing, at.monitor);
+    // On a window's picture lines would have to follow the window: only on a
+    // whole screen, and only if the overlay can be there.
+    if (!at.monitor || at.w <= 0 || at.h <= 0)
+        return;
+    h.overlay         = std::make_unique<huddle::Engine>(_ctx.app.platform());
+    h.overlay->onLine = [this](std::string line) {
+        if (line == "overlay-on" && _huddles->call && _huddles->share)
+            _huddles->call->setSharing(Sharing::Drawing, true);
+    };
+    h.overlay->onExit = [this] {
+        if (_huddles->call && _huddles->share)
+            _huddles->call->setSharing(Sharing::NoDrawing, true);
+    };
+    std::string exe = base::env("MSGA_HUDDLE_OVERLAY"); // tests
+    h.overlay->start(
+        exe.empty() ? base::executablePath() : exe,
+        {std::string(huddle::kOverlayFlag),
+         std::to_string(at.x),
+         std::to_string(at.y),
+         std::to_string(at.w),
+         std::to_string(at.h)}
+    );
 }
 
 void Shell::openHuddleWindow(bool front) {
@@ -391,6 +441,11 @@ void Shell::openHuddleWindow(bool front) {
             setHuddleCamera(!_huddles->call->cameraOn());
     };
     h.stage->onShare = _huddlePanel->onShare;
+    h.stage->hue     = h.hue;
+    h.stage->onDraw  = [this](const huddle::Draw &d) {
+        if (_huddles->call)
+            _huddles->call->draw(d);
+    };
     h.stage->onLeave = [this] {
         _ctx.app.platform().post([this, alive = std::weak_ptr<int>(_huddles->alive)] {
             if (!alive.expired())
@@ -444,6 +499,8 @@ void Shell::refreshHuddleWindow() {
             HuddleStage::Person p = person(v.user);
             p.slot                = v.slot;
             p.screen              = true;
+            p.attendee            = v.attendee;
+            p.mayDraw             = v.mayDraw;
             look.people.push_back(std::move(p));
         }
     for (const bool mine : {false, true}) // the others first, me last

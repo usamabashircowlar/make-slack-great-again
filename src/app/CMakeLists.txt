@@ -29,6 +29,9 @@ add_library(msga_app_core STATIC
     huddle/chime.cpp
     huddle/engine.cpp
     huddle/call.cpp
+    huddle/peer.cpp
+    huddle/strokes.cpp
+    huddle/overlay.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_ring.cpp
 )

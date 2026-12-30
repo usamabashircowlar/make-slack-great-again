@@ -13,6 +13,7 @@
 
 #include "app/huddle/chime.h"
 #include "app/huddle/engine.h"
+#include "app/huddle/peer.h"
 #include "net/net.h"
 #include "plat/plat.h"
 
@@ -43,8 +44,15 @@ struct Video {
     uint32_t    stream = 0;
     std::string user, attendee; // without "#content"
     bool        screen = false;
-    int         width = 0, height = 0; // as sent; 0 = not told
+    int         width = 0, height = 0;                   // as sent; 0 = not told
+    bool        mayDraw                         = false; // a screen its owner lets us draw on
     bool        operator==(const Video &) const = default;
+};
+
+// The screen I share, as the desktop told: whole, and where it is there.
+struct SharedPlace {
+    bool monitor = false;
+    int  x = 0, y = 0, w = 0, h = 0;
 };
 
 struct Device {
@@ -107,6 +115,16 @@ public:
     // The most a slot's picture will be shown at, in pixels.
     void                       setSize(int slot, int w, int h);
 
+    // Of a call that share()s, once Live.
+    const SharedPlace &sharedPlace() const { return _place; }
+
+    // Drawing on shared screens (peer.h), on the call I sit in. Sharing: what
+    // the others are told, now and as they join.
+    enum class Sharing : uint8_t { Nothing, NoDrawing, Drawing };
+    void setSharing(Sharing s, bool monitor);
+    void draw(const Draw &d);                                          // d.item: whose screen
+    prim::Fn<void(const std::string &attendee, const Draw &d)> onDraw; // someone's, mine excluded
+
     bool             ownScreen = false; // list the screen I share too (tests)
     prim::Fn<void()> onChanged;
     // A new picture of w x h pixels, rows packed; only valid during the call.
@@ -128,6 +146,8 @@ private:
     void stop(plat::TimerId &t);
     void onIndex(const std::vector<chime::VideoSource> &sources);
     void watch();
+    void tellSharing();
+    void onPeer(const chime::DataMessage &m);
     void send(std::string frame);
 
     plat::App                                   &_app;
@@ -145,14 +165,18 @@ private:
     std::string                                  _cameraError, _watched;
     chime::Camera                                _allocated;
     std::unordered_map<int, std::pair<int, int>> _sizes;
-    bool          _camera = false, _watching = false, _share = false, _media = false;
-    int           _cameraNumber = -1;
-    int           _mic = -1, _speaker = -1;
-    bool          _muted = false, _talking = false, _stale = false;
-    int64_t       _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
-    uint32_t      _pings     = 0;
-    int           _tries     = 0;
-    plat::TimerId _tickTimer = 0, _retryTimer = 0, _leaveTimer = 0;
+    bool                     _camera = false, _watching = false, _share = false, _media = false;
+    int                      _cameraNumber = -1;
+    SharedPlace              _place;
+    Sharing                  _sharing       = Sharing::Nothing;
+    bool                     _sharesMonitor = false;
+    std::vector<std::string> _drawable; // attendees whose screens we may draw on
+    int                      _mic = -1, _speaker = -1;
+    bool                     _muted = false, _talking = false, _stale = false;
+    int64_t                  _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
+    uint32_t                 _pings     = 0;
+    int                      _tries     = 0;
+    plat::TimerId            _tickTimer = 0, _retryTimer = 0, _leaveTimer = 0;
 };
 
 // "TEAM-HUDDLE-USER" (how Slack names an attendee) → USER.

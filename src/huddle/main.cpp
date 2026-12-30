@@ -25,7 +25,7 @@
 //        offer B64 SENDING IDS    IDS: the stream of every video section in
 //                                 order, 0 for one that receives nothing
 //        frame SLOT W H           a picture is in the slot's shared memory
-//        screen-on | screen-off WHY    picked, and the first picture is here;
+//        screen-on MONITOR X Y W H | screen-off WHY    picked, and the first picture is here;
 //                                 over: "cancelled", "ended" or what failed
 //        camera-off TEXT          the camera could not be used
 //        state new|connecting|connected|disconnected|failed|closed
@@ -475,8 +475,11 @@ private:
         }
         MutexLock lock(&_mutex);
         _last = out;
-        if (!std::exchange(_on, true))
-            say("screen-on");
+        if (!std::exchange(_on, true)) {
+            const huddle::Screen::Place at = _screen.place();
+            say("screen-on " + std::to_string(at.monitor) + " " + std::to_string(at.x) + " " +
+                std::to_string(at.y) + " " + std::to_string(at.w) + " " + std::to_string(at.h));
+        }
         if (now - _sentAt >= kFastestMs)
             sendLast(now);
     }

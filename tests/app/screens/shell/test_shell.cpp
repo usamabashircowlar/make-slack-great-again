@@ -7749,6 +7749,27 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
             panel.onCamera();
             CHECK(until([&] { return stage.hasPicture(0); }));
             CHECK(stage.look().camera && panel.look().camera);
+            // Its owner allows drawing: the mouse does.
+            CHECK(until([&] { return stage.look().people[0].mayDraw; }));
+            {
+                ui::Window     &hw    = *w.sh->huddleWindow();
+                const ui::RectF r     = stage.tileRect(0);
+                auto           *hooks = app().platform().testHooks();
+                const auto      at    = [&](float fx, float fy) {
+                    hooks->injectPointerMove(
+                        hw.native(), {double(r.x + r.w * fx), double(r.y + r.h * fy)}
+                    );
+                    app().pump(40);
+                };
+                at(.4f, .5f);
+                hooks->injectButton(hw.native(), plat::Button::Left, true);
+                at(.5f, .55f);
+                at(.6f, .5f);
+                hooks->injectButton(hw.native(), plat::Button::Left, false);
+                CHECK(until([&] {
+                    return chime.count("peer data-channel 12") >= 4;
+                })); // hue, lines, end
+            }
             panel.onShare(); // mine: beside the faces, not over theirs
             CHECK(until([&] { return stage.look().people.size() == 4; }));
             CHECK(until([&] { return stage.hasPicture(stage.look().people[3].slot); }));

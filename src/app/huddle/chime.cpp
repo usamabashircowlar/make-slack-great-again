@@ -1,93 +1,14 @@
 #include "app/huddle/chime.h"
 
+#include "app/huddle/wire.h"
+
 namespace huddle::chime {
+
+using namespace wire;
 
 namespace {
 
 constexpr char kRtc = 0x05;
-
-void varint(std::string &o, uint64_t v) {
-    while (v > 127) {
-        o += char(v & 127 | 128);
-        v >>= 7;
-    }
-    o += char(v);
-}
-void num(std::string &o, uint32_t field, uint64_t v) {
-    varint(o, uint64_t(field) << 3);
-    varint(o, v);
-}
-void bytes(std::string &o, uint32_t field, std::string_view v) {
-    varint(o, uint64_t(field) << 3 | 2);
-    varint(o, v.size());
-    o += v;
-}
-
-// Reads one message's fields in order; `ok` goes false on malformed input.
-struct Reader {
-    std::string_view in;
-    bool             ok     = true;
-    uint32_t         field  = 0;
-    uint64_t         number = 0; // a varint field's value
-    std::string_view data;       // a length-delimited field's
-
-    uint64_t varint() {
-        uint64_t v = 0;
-        for (int shift = 0; shift < 64; shift += 7) {
-            if (in.empty())
-                break;
-            const auto c = uint8_t(in.front());
-            in.remove_prefix(1);
-            v |= uint64_t(c & 127) << shift;
-            if (c < 128)
-                return v;
-        }
-        ok = false;
-        return 0;
-    }
-    bool skip(size_t n) {
-        if (n > in.size())
-            return ok = false;
-        in.remove_prefix(n);
-        return true;
-    }
-    bool next() {
-        if (!ok || in.empty())
-            return false;
-        const uint64_t key = varint();
-        field              = uint32_t(key >> 3);
-        number             = 0;
-        data               = {};
-        switch (key & 7) {
-        case 0:
-            number = varint();
-            return ok;
-        case 1:
-            return skip(8);
-        case 2: {
-            const uint64_t n = varint();
-            if (!ok || n > in.size())
-                return ok = false;
-            data = in.substr(0, size_t(n));
-            in.remove_prefix(size_t(n));
-            return true;
-        }
-        case 5:
-            return skip(4);
-        default:
-            return ok = false;
-        }
-    }
-};
-
-template <class F>
-bool each(std::string_view message, F &&f) {
-    Reader r{message};
-    while (r.next())
-        if (!f(r))
-            return false;
-    return r.ok;
-}
 
 std::string frame(int64_t nowMs, Type type, uint32_t bodyField, std::string_view body) {
     std::string o(1, kRtc);
@@ -248,6 +169,24 @@ bool decode(std::string_view message, Frame &out) {
                     out.pingId = uint32_t(p.number);
                 return true;
             });
+        case 23: // data_message
+            return each(r.data, [&](Reader &a) {
+                if (a.field != 1)
+                    return true;
+                DataMessage d;
+                if (!each(a.data, [&](Reader &s) {
+                        if (s.field == 1)
+                            d.topic = s.data;
+                        else if (s.field == 2)
+                            d.data = s.data;
+                        else if (s.field == 4)
+                            d.attendee = s.data;
+                        return true;
+                    }))
+                    return false;
+                out.messages.push_back(std::move(d));
+                return true;
+            });
         case 21: // audio_status
             return each(r.data, [&](Reader &a) {
                 if (a.field == 1)
@@ -325,6 +264,14 @@ std::string pingPong(int64_t nowMs, bool pong, uint32_t id) {
     num(body, 1, pong ? 2 : 1);
     num(body, 2, id);
     return frame(nowMs, Type::PingPong, 20, body);
+}
+
+std::string dataMessage(int64_t nowMs, std::string_view topic, std::string_view data) {
+    std::string one, body;
+    bytes(one, 1, topic);
+    bytes(one, 2, data);
+    bytes(body, 1, one);
+    return frame(nowMs, Type::DataMessage, 23, body);
 }
 
 std::string leave(int64_t nowMs) {

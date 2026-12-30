@@ -65,7 +65,9 @@ def called(conn, sender, path, iface, method, args, inv):
     elif portal['cancel']:
         code = 1
     else:
-        res = {'streams': GLib.Variant('a(ua{sv})', [(portal['node'], {})])}
+        res = {'streams': GLib.Variant('a(ua{sv})', [(portal['node'], {
+            'source_type': GLib.Variant('u', 1), 'position': GLib.Variant('(ii)', (-2560, 0)),
+            'size': GLib.Variant('(ii)', (2560, 1440))})])}
     GLib.timeout_add(150, lambda: conn.emit_signal(
         sender, req, 'org.freedesktop.portal.Request', 'Response', GLib.Variant('(ua{sv})', (code, res))) and False)
 
@@ -152,7 +154,7 @@ try:
     h = Helper()
     h.tell('size 0 1920 1080')
     h.tell('screen')
-    h.wait('screen-on')
+    check(h.wait('screen-on') == 'screen-on 1 -2560 0 2560 1440', 'it says which monitor it is')
     f = h.wait('frame 0').split()
     check((int(f[2]), int(f[3])) == (1920, 1080), 'a 2560x1440 screen arrives as %sx%s' % (f[2], f[3]))
     def grey(x, y, w=1920):

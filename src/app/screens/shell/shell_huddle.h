@@ -17,26 +17,29 @@ struct Shell::Huddles {
         std::string key, conv;
         bool        operator==(const Where &) const = default;
     };
-    std::unique_ptr<huddle::Call> call; // null: in none
+    std::unique_ptr<huddle::Call>   call; // null: in none
     // The screen I share into it: null while I don't. Its picture is the
     // window's slot kOwnScreen.
-    std::unique_ptr<huddle::Call> share;
-    static constexpr int          kOwnScreen = 100;
-    Where                         at;
-    model::Backend::HuddleSeat    seat;
-    std::string                   notice; // why the last one ended, for a while
-    Where                         invite; // conv "" = none
-    plat::TimerId                 clock = 0, noticeTimer = 0;
-    plat::TimerId                 ringTimer = 0;
-    int                           rings     = 0;
+    std::unique_ptr<huddle::Call>   share;
+    static constexpr int            kOwnScreen = 100;
+    std::unique_ptr<huddle::Engine> overlay;           // others' lines over my shared screen
+    int                             hue       = 0;     // mine, this call
+    bool                            shareTold = false; // shareLive() ran for this one
+    Where                           at;
+    model::Backend::HuddleSeat      seat;
+    std::string                     notice; // why the last one ended, for a while
+    Where                           invite; // conv "" = none
+    plat::TimerId                   clock = 0, noticeTimer = 0;
+    plat::TimerId                   ringTimer = 0;
+    int                             rings     = 0;
     // The huddle's own window, once there is something to see; closed by the
     // user it stays closed until asked for.
-    std::unique_ptr<ui::Window>   window;
-    HuddleStage                  *stage  = nullptr;
-    bool                          opened = false;
-    std::string                   cameraError;
-    bool                          refreshing = false;
-    std::shared_ptr<int>          alive      = std::make_shared<int>(0);
+    std::unique_ptr<ui::Window>     window;
+    HuddleStage                    *stage  = nullptr;
+    bool                            opened = false;
+    std::string                     cameraError;
+    bool                            refreshing = false;
+    std::shared_ptr<int>            alive      = std::make_shared<int>(0);
 };
 
 } // namespace shell

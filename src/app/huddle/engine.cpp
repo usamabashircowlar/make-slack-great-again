@@ -93,7 +93,7 @@ const uint32_t *Engine::picture(int slot) const {
                                                       : nullptr;
 }
 
-bool Engine::start(const std::string &exe, bool silent) {
+bool Engine::start(const std::string &exe, const std::vector<std::string> &args) {
     Impl &d = *_impl;
     int   sv[2];
     if (d.fd >= 0 || ::socketpair(AF_UNIX, SOCK_STREAM, 0, sv))
@@ -117,10 +117,12 @@ bool Engine::start(const std::string &exe, bool silent) {
         }
     }
 #endif
-    char        quiet[] = "--silent";
-    char *const argv[]  = {const_cast<char *>(exe.c_str()), silent ? quiet : nullptr, nullptr};
-    pid_t       pid     = -1;
-    const int   err     = ::posix_spawn(&pid, exe.c_str(), &fa, nullptr, argv, environ);
+    std::vector<char *> argv{const_cast<char *>(exe.c_str())};
+    for (const std::string &a : args)
+        argv.push_back(const_cast<char *>(a.c_str()));
+    argv.push_back(nullptr);
+    pid_t     pid = -1;
+    const int err = ::posix_spawn(&pid, exe.c_str(), &fa, nullptr, argv.data(), environ);
     ::posix_spawn_file_actions_destroy(&fa);
     ::close(sv[1]);
     if (mem >= 0)
@@ -172,7 +174,7 @@ void Engine::send(std::string_view line) {
 Engine::~Engine() {
     _impl->owner = nullptr;
 }
-bool Engine::start(const std::string &, bool) {
+bool Engine::start(const std::string &, const std::vector<std::string> &) {
     return false;
 }
 void            Engine::send(std::string_view) {}

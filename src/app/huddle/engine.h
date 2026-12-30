@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace plat {
 class App;
@@ -27,8 +28,8 @@ public:
     // not installed (huddles open in the browser then).
     static std::string find();
 
-    // silent: neither microphone nor speakers (a shared screen's process).
-    bool            start(const std::string &exe, bool silent = false);
+    // Also runs the drawing overlay (overlay.h), which talks the same way.
+    bool            start(const std::string &exe, const std::vector<std::string> &args = {});
     void            send(std::string_view line);
     // The slot's shared picture (frames.h), null when there is no memory for
     // them. Its writer waits for "got".

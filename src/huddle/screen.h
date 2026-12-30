@@ -26,6 +26,14 @@ public:
     // of its own. $MSGA_HUDDLE_SCREEN_NODE: that PipeWire node, unasked (tests).
     void start();
 
+    // What was picked, once pictures come: a whole monitor, and where it is on
+    // the desktop (in the desktop's units; w = 0: not told).
+    struct Place {
+        bool monitor = false;
+        int  x = 0, y = 0, w = 0, h = 0;
+    };
+    Place place() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> _impl;

@@ -1,6 +1,7 @@
 #include "screens/shell/huddle_stage.h"
 
 #include "base/i18n.h"
+#include "base/time.h"
 #include "gfx/icons_generated.h"
 #include "screens/shell/avatars.h"
 
@@ -54,7 +55,59 @@ public:
             _avatar->setVisible(false);
         update();
     }
-    bool has() const { return !_bmp.empty(); }
+    bool  has() const { return !_bmp.empty(); }
+    // Where the picture lies in the tile.
+    RectF pictureRect() const {
+        if (_bmp.empty())
+            return bounds();
+        const float sx = width() / float(_bmp.width()), sy = height() / float(_bmp.height());
+        const float k = who.screen ? std::min(sx, sy) : std::max(sx, sy);
+        const float w = float(_bmp.width()) * k, h = float(_bmp.height()) * k;
+        return {(width() - w) / 2, (height() - h) / 2, w, h};
+    }
+    void draw(const std::string &by, const huddle::Draw &d) {
+        _strokes.apply(by, d, base::monotonicMs());
+        animate();
+    }
+    ~Tile() override {
+        if (_timer)
+            app()->cancelTimer(_timer);
+    }
+    uint8_t cursorAt(PointF at) const override {
+        return drawable() && pictureRect().contains(at) ? uint8_t(plat::Cursor::Crosshair)
+                                                        : View::cursorAt(at);
+    }
+    bool onEvent(Event &e) override {
+        using K = huddle::Draw::Kind;
+        if (e.type == EventType::PointerDown && drawable() && e.button == plat::Button::Left &&
+            pictureRect().contains(e.pos)) {
+            _pen = true;
+            say(K::Hue);
+            _prev = _mid = at(e.pos);
+            _sentAt      = 0;
+            return true;
+        }
+        if (e.type == EventType::PointerMove && _pen) {
+            // Thirty a second: Chime takes a hundred messages from one client.
+            if (const int64_t now = base::monotonicMs(); now - _sentAt >= 33) {
+                _sentAt        = now;
+                // From middle to middle of what the hand did, bent at the
+                // corner between: a smooth line however it moved.
+                const PointF p = at(e.pos), mid{(_prev.x + p.x) / 2, (_prev.y + p.y) / 2};
+                curve(_mid, _prev, mid);
+                _prev = p;
+                _mid  = mid;
+            }
+            return true;
+        }
+        if ((e.type == EventType::PointerUp || e.type == EventType::PointerCancel) && _pen) {
+            _pen = false;
+            curve(_mid, _prev, at(e.pos));
+            say(K::End);
+            return true;
+        }
+        return View::onEvent(e);
+    }
     void layout() override {
         const float a = std::clamp(std::min(width(), height()) * .4f, 32.f, 72.f);
         _avatar->setFrame({std::round((width() - a) / 2), std::round((height() - a) / 2), a, a});
@@ -68,13 +121,11 @@ public:
         p.fillRect(bounds(), kTile);
         if (!_bmp.empty()) {
             // Faces fill their tile; a screen is shown whole.
-            const float sx = width() / float(_bmp.width()), sy = height() / float(_bmp.height());
-            const float k = who.screen ? std::min(sx, sy) : std::max(sx, sy);
-            const float w = float(_bmp.width()) * k, h = float(_bmp.height()) * k;
-            p.drawBitmap(
-                _bmp.view(), {(width() - w) / 2, (height() - h) / 2, w, h}, gfx::Sampling::Bilinear
-            );
+            const RectF r = pictureRect();
+            p.drawBitmap(_bmp.view(), r, gfx::Sampling::Bilinear);
         }
+        if (!_strokes.empty())
+            _strokes.paint(p, pictureRect(), base::monotonicMs());
         const RectF n = _name->frame();
         p.fillRoundRect({8, height() - 30, n.x + n.w, 24}, 6, kChip);
         if (who.muted && !who.screen)
@@ -83,12 +134,60 @@ public:
         if (who.talking)
             p.strokeRoundRect({1.5f, 1.5f, width() - 3, height() - 3}, 9, 3, color(C::Online));
     }
-    Person who;
+    Person                                who;
+    prim::Fn<void(const huddle::Draw &d)> onDraw;
+    int                                   hue = 0;
 
 private:
-    Avatar     *_avatar;
-    Label      *_name;
-    gfx::Bitmap _bmp;
+    bool   drawable() const { return who.screen && !who.own && who.mayDraw && !_bmp.empty(); }
+    PointF at(PointF p) const { // as a fraction of the picture
+        const RectF r = pictureRect();
+        return {std::clamp((p.x - r.x) / r.w, 0.f, 1.f), std::clamp((p.y - r.y) / r.h, 0.f, 1.f)};
+    }
+    void say(huddle::Draw::Kind kind, const float *points = nullptr) {
+        huddle::Draw d;
+        d.kind = kind;
+        d.item = who.attendee;
+        d.hue  = hue;
+        if (points)
+            std::copy(points, points + 8, d.at);
+        draw("me", d);
+        if (onDraw)
+            onDraw(d);
+    }
+    void curve(PointF a, PointF bend, PointF b) { // a quadratic, as the cubic it is
+        const float p[8] = {
+            a.x,
+            a.y,
+            a.x + (bend.x - a.x) * 2 / 3,
+            a.y + (bend.y - a.y) * 2 / 3,
+            b.x + (bend.x - b.x) * 2 / 3,
+            b.y + (bend.y - b.y) * 2 / 3,
+            b.x,
+            b.y
+        };
+        say(huddle::Draw::Kind::New, p);
+    }
+    void animate() {
+        update();
+        if (_timer || _strokes.empty())
+            return;
+        _timer = app()->addTimer(33, true, [this] {
+            if (!_strokes.tick(base::monotonicMs())) {
+                app()->cancelTimer(_timer);
+                _timer = 0;
+            }
+            update();
+        });
+    }
+    huddle::Strokes _strokes;
+    plat::TimerId   _timer = 0;
+    bool            _pen   = false;
+    PointF          _prev{}, _mid{};
+    int64_t         _sentAt = 0;
+    Avatar         *_avatar;
+    Label          *_name;
+    gfx::Bitmap     _bmp;
 };
 
 // A round button of the bar below, red while its device is off.
@@ -215,11 +314,23 @@ void HuddleStage::show(Look look) {
         }
         while (_tiles.size() < _look.people.size())
             _tiles.push_back(add<Tile>());
-        for (size_t i = 0; i < _tiles.size(); ++i)
+        for (size_t i = 0; i < _tiles.size(); ++i) {
+            _tiles[i]->hue    = hue;
+            _tiles[i]->onDraw = [this](const huddle::Draw &d) {
+                if (onDraw)
+                    onDraw(d);
+            };
             _tiles[i]->set(_look.people[i], _avatars);
+        }
     }
     invalidateLayout();
     update();
+}
+
+void HuddleStage::draw(const std::string &who, const huddle::Draw &d) {
+    for (Tile *t : _tiles)
+        if (t->who.screen && !t->who.own && t->who.attendee == d.item)
+            t->draw(who, d);
 }
 
 void HuddleStage::picture(int slot, const uint32_t *pixels, int w, int h) {

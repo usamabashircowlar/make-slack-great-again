@@ -529,6 +529,7 @@ private:
     void        showHuddleDevices(ui::RectF at);
     void        setHuddleCamera(bool on, int number = -1);
     void        shareScreen(bool on);
+    void        shareLive(); // it is: who may draw on it
     void        openHuddleWindow(bool front);
     void        closeHuddleWindow();
     void        refreshHuddleWindow();

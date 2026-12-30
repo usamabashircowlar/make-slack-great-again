@@ -36,6 +36,7 @@
 #include "app/claude/relay_protocol.h"
 #include "app/claude/relay_server.h"
 #include "app/crash/crash_handler.h"
+#include "app/huddle/overlay.h"
 #include "app/i18n/languages.h"
 #include "app/identity.h"
 #include "app/llm/service.h"
@@ -268,6 +269,9 @@ int main(int argc, char **argv) {
     // Headless: serves this machine's Claude Code to an msga elsewhere (over ssh).
     if (argc >= 2 && argv[1] == claude::relay::kFlag)
         return claude::runRelay(argc, argv);
+    // Over the screen I share: what others draw on it.
+    if (argc >= 2 && argv[1] == huddle::kOverlayFlag)
+        return huddle::runOverlay(argc, argv);
 #ifdef MSGA_DEMO
     std::string demo;
 #else

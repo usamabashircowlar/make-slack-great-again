@@ -97,6 +97,9 @@ class Handler(socketserver.StreamRequestHandler):
         return f(2, f(1, stream) + f(3, w) + f(6, group) + f(8, 'att-' + user + tail) + f(9, 2)
                  + f(10, 'T1-R1-' + user) + f(11, w) + f(12, h))
 
+    def peer(self, data):  # from U2, as Slack's own schema wrote it
+        self.frame(22, f(23, f(1, f(1, 'data-channel') + f(2, bytes.fromhex(data)) + f(4, 'att-U2'))))
+
     def handle(self):
         path = self.server.log
         head = self.rfile.readline().decode()
@@ -155,6 +158,11 @@ class Handler(socketserver.StreamRequestHandler):
             if mode == '/video':  # the screen goes
                 self.frame(5, f(8, self.video(11, 5, 'U2', 1280, 720)))
             self.frame(18, f(19, f(1, f(1, 1) + f(3, on))))  # the stream's number alone, as Chime does
+        elif kind == 22:
+            d = parse(parse(m[23])[1])
+            log(path, 'peer %s %s' % (d[1].decode(), d[2].hex()))
+            if d[2][:1] == b'\x12':  # a line of mine: U2 answers with one on my screen
+                self.peer('120a080322066174742d553122066174742d5532')
         elif kind == 19:
             p = parse(m[20])
             log(path, 'ping' if p[1] == 1 else 'pong %d' % p[2])
@@ -170,6 +178,7 @@ class Handler(socketserver.StreamRequestHandler):
                 self.frame(5, f(8, self.video(10, 5, 'U2', 320, 180) + self.video(11, 5, 'U2', 1280, 720)
                                 + self.video(20, 6, 'U2', 1600, 900, '#content')
                                 + self.video(9, 4, 'U1', 640, 360)))  # my own: not for me
+                self.peer('22066174742d55322a020801')  # draw on my screen, if you like
             elif mode == '/drop' and (mode not in drops or self.content):
                 drops.add(mode)
                 self.connection.shutdown(2)

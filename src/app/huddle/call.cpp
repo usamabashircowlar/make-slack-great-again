@@ -96,7 +96,7 @@ void Call::share(Seat seat, std::string helper) {
     _engine         = std::make_unique<Engine>(_app);
     _engine->onLine = [this](std::string line) { onLine(line); };
     _engine->onExit = [this] { retry("the call engine stopped"); };
-    if (!_engine->start(_helper, true))
+    if (!_engine->start(_helper, {"--silent"}))
         return end("engine");
     for (const auto &[slot, wh] : _sizes)
         _engine->send(
@@ -291,6 +291,8 @@ void Call::onIndex(const std::vector<chime::VideoSource> &sources) {
         v.attendee = s->attendee.substr(0, s->attendee.size() - (v.screen ? kContent.size() : 0));
         v.user     = attendeeUser(s->externalUser);
         v.stream   = s->stream;
+        v.mayDraw  = v.screen &&
+                     std::find(_drawable.begin(), _drawable.end(), v.attendee) != _drawable.end();
         v.width    = s->width;
         v.height   = s->height;
         for (const Video &old : _videos)
@@ -324,6 +326,49 @@ void Call::watch() {
         return;
     _watched = list;
     _engine->send("watch " + list);
+}
+
+void Call::tellSharing() {
+    if (_sharing == Sharing::Nothing || _state != State::Live)
+        return;
+    const auto say = [&](const std::string &m) {
+        send(chime::dataMessage(nowMs(), kPeerTopic, m));
+    };
+    say(encodeMayDraw(_seat.attendee, _sharing == Sharing::Drawing));
+    say(encodeSharing(_seat.attendee, _sharesMonitor));
+}
+
+void Call::setSharing(Sharing s, bool monitor) {
+    if (_sharing == s && _sharesMonitor == monitor)
+        return;
+    if (s == Sharing::Nothing && _sharing == Sharing::Drawing)
+        send(chime::dataMessage(nowMs(), kPeerTopic, encodeMayDraw(_seat.attendee, false)));
+    _sharing       = s;
+    _sharesMonitor = monitor;
+    tellSharing();
+}
+
+void Call::draw(const Draw &d) {
+    if (_state == State::Live)
+        send(chime::dataMessage(nowMs(), kPeerTopic, encodeDraw(_seat.attendee, d)));
+}
+
+void Call::onPeer(const chime::DataMessage &m) {
+    PeerMessage p;
+    if (m.topic != kPeerTopic || m.attendee.empty() || m.attendee == _seat.attendee ||
+        !decodePeer(m.data, p))
+        return;
+    if (p.mayDraw >= 0) {
+        std::erase(_drawable, m.attendee);
+        if (p.mayDraw && _drawable.size() < 100)
+            _drawable.push_back(m.attendee);
+        for (Video &v : _videos)
+            if (v.screen && v.attendee == m.attendee)
+                v.mayDraw = p.mayDraw != 0;
+        changed();
+    }
+    if (p.draw.kind != Draw::Kind::None && onDraw)
+        onDraw(m.attendee, p.draw);
 }
 
 void Call::setWatching(bool on) {
@@ -387,6 +432,10 @@ void Call::onFrame(std::string_view message) {
         if (_engine && !f.sdpAnswer.empty())
             _engine->send("answer " + crypto::base64(f.sdpAnswer));
         break;
+    case chime::Type::DataMessage:
+        for (const chime::DataMessage &m : f.messages)
+            onPeer(m);
+        break;
     case chime::Type::PingPong:
         if (f.ping)
             send(chime::pingPong(nowMs(), true, f.pingId));
@@ -401,6 +450,7 @@ void Call::onFrame(std::string_view message) {
         // Taken up again: this frame lists everybody.
         if (std::exchange(_stale, false))
             _people.clear();
+        bool joined = false;
         for (chime::AudioStream &s : f.streams) {
             const auto it = std::find_if(_people.begin(), _people.end(), [&](const Person &p) {
                 return s.attendee.empty() ? p.stream == s.id : p.attendee == s.attendee;
@@ -412,6 +462,7 @@ void Call::onFrame(std::string_view message) {
                     it->muted = s.muted != 0;
                 continue;
             }
+            joined |= it == _people.end();
             Person &p  = it != _people.end() ? *it : _people.emplace_back();
             p.stream   = s.id;
             p.muted    = s.muted < 0 ? p.muted : s.muted != 0;
@@ -421,6 +472,8 @@ void Call::onFrame(std::string_view message) {
         }
         for (Person &p : _people)
             p.talking &= !p.muted;
+        if (joined)
+            tellSharing(); // they missed it
         changed();
         break;
     }
@@ -484,6 +537,11 @@ void Call::onLine(const std::string &line) {
         if (_engine)
             _engine->send("got " + std::to_string(slot));
     } else if (word == "screen-on") {
+        int monitor = 0;
+        if (std::sscanf(
+                arg.c_str(), "%d %d %d %d %d", &monitor, &_place.x, &_place.y, &_place.w, &_place.h
+            ) == 5)
+            _place.monitor = monitor != 0;
         if (_state == State::Joining)
             begin();
     } else if (word == "screen-off") {
@@ -500,6 +558,7 @@ void Call::onLine(const std::string &line) {
             if (!_liveSince)
                 _liveSince = base::monotonicMs();
             setState(State::Live);
+            tellSharing(); // again after a dropped line
         } else if (arg == "failed") {
             retry("the media connection failed");
         }

@@ -4,11 +4,16 @@
 // sound device is opened and nothing talks to Slack or Amazon.
 #include "app/huddle/call.h"
 #include "app/huddle/frames.h"
+#include "app/huddle/overlay.h"
+#include "app/huddle/strokes.h"
 #include "app/slack/slack_backend.h"
 #include "support/fake_chime.h"
 #include "support/fake_slack_server.h"
 #include "support/test.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <string>
 
@@ -54,6 +59,90 @@ TEST("chime: frames survive the trip, broken ones are refused") {
         (void)ch::decode(std::string_view(sub).substr(0, n), f);
     CHECK(!ch::decode(std::string_view(sub).substr(0, sub.size() - 1), f));
     CHECK_STR(huddle::attendeeUser("T1-R1-U2"), "U2");
+}
+
+namespace {
+std::string unhex(std::string_view h) {
+    std::string o;
+    for (size_t i = 0; i + 1 < h.size(); i += 2)
+        o += char(std::strtol(std::string(h.substr(i, 2)).c_str(), nullptr, 16));
+    return o;
+}
+} // namespace
+
+// The bytes are from Slack's own schema (calls/client/peer_message.proto).
+TEST("peer: drawing as Slack writes it") {
+    using huddle::Draw;
+    using K = Draw::Kind;
+    huddle::PeerMessage m;
+    REQUIRE(
+        huddle::decodePeer(
+            unhex(
+                "1253080112470a0911000000000000d03f121209000000000000e03f11000000000000e03f1a1209"
+                "000000000000e83f11000000000000e03f221209000000000000f03f11000000000000c03f220661"
+                "74742d553122066174742d5532"
+            ),
+            m
+        )
+    );
+    CHECK(m.draw.kind == K::New && m.mayDraw == -1);
+    CHECK_STR(m.draw.item, "att-U1");
+    CHECK_STR(m.from, "att-U2");
+    const float want[8] = {0, .25f, .5f, .5f, .75f, .5f, 1, .125f}; // a zero isn't sent
+    CHECK(std::equal(want, want + 8, m.draw.at));
+    CHECK(huddle::decodePeer(unhex("120d080418d20122066174742d553122066174742d5532"), m));
+    CHECK(m.draw.kind == K::Hue && m.draw.hue == 210);
+    CHECK(huddle::decodePeer(unhex("120a080322066174742d553122066174742d5532"), m));
+    CHECK(m.draw.kind == K::End);
+    CHECK(huddle::decodePeer(unhex("22066174742d55322a020801"), m) && m.mayDraw == 1);
+    CHECK(huddle::decodePeer(unhex("22066174742d55322a00"), m) && m.mayDraw == 0);
+    // Mine come back the same; nonsense is refused.
+    Draw d;
+    d.kind = K::Edit;
+    d.item = "att-U9";
+    for (int i = 0; i < 8; ++i)
+        d.at[i] = float(i) / 8;
+    CHECK(huddle::decodePeer(huddle::encodeDraw("me", d), m));
+    CHECK(m.draw.kind == K::Edit && m.draw.item == d.item && std::equal(d.at, d.at + 8, m.draw.at));
+    d.at[3] = std::nanf("");
+    CHECK(!huddle::decodePeer(huddle::encodeDraw("me", d), m));
+    d.at[3] = 1e9f;
+    CHECK(!huddle::decodePeer(huddle::encodeDraw("me", d), m));
+    CHECK(huddle::encodeMayDraw("att-U2", true).size() == unhex("22066174742d55322a020801").size());
+    // The overlay's lines carry the same.
+    d.at[3] = .375f;
+    std::string who;
+    Draw        back;
+    CHECK(huddle::parseOverlayLine(huddle::overlayLine("att-U2", d), who, back));
+    CHECK(who == "att-U2" && back.kind == K::Edit && std::equal(d.at, d.at + 8, back.at));
+    CHECK(!huddle::parseOverlayLine("new x 1 2 3", who, back));
+    CHECK(!huddle::parseOverlayLine("new x nan 1 1 1 1 1 1 1", who, back));
+}
+
+TEST("peer: a line fades three seconds after its end, and only then") {
+    huddle::Strokes s;
+    huddle::Draw    d;
+    d.kind = huddle::Draw::Kind::New;
+    for (int i = 0; i < 8; ++i)
+        d.at[i] = .25f + float(i) / 32;
+    s.apply("a", d, 1000);
+    CHECK(s.tick(5000) && !s.empty());
+    gfx::Bitmap  b(200, 100);
+    gfx::Painter p(b.view(), 1);
+    s.paint(p, {0, 0, 200, 100}, 5000);
+    const auto ink = [&] {
+        return std::count_if(b.pixels(), b.pixels() + 200 * 100, [](uint32_t v) { return v != 0; });
+    };
+    CHECK(ink() > 100);
+    const gfx::RectF r = s.bounds({0, 0, 200, 100});
+    for (int y = 0; y < 100; ++y) // nothing outside what bounds() says
+        for (int x = 0; x < 200; ++x)
+            if (b.pixels()[y * 200 + x])
+                CHECK(float(x) >= r.x - 1 && float(x) <= r.x + r.w + 1 && float(y) >= r.y - 1);
+    d.kind = huddle::Draw::Kind::End;
+    s.apply("a", d, 6000);
+    CHECK(s.tick(8900));
+    CHECK(!s.tick(9000) && s.empty());
 }
 
 TEST("call: joins, hears who is there, mutes and leaves") {
@@ -183,6 +272,22 @@ TEST("call: cameras and a shared screen are watched when asked for") {
     call.setCamera(true, 0);
     REQUIRE(pumpUntil([&] { return pictures[0] > 0; }));
     CHECK(colour == 0xFF2255CC && call.cameraOn());
+    // Its owner lets us draw on the screen; a line goes out and one comes.
+    CHECK(pumpUntil([&] { return call.videos().size() == 2 && call.videos()[1].mayDraw; }));
+    CHECK(!call.videos()[0].mayDraw); // a face is no canvas
+    std::string by;
+    call.onDraw = [&](const std::string &who, const huddle::Draw &d) { by = who + d.item; };
+    huddle::Draw line;
+    line.kind = huddle::Draw::Kind::Hue;
+    line.item = "att-U2";
+    line.hue  = 120;
+    call.draw(line);
+    CHECK(pumpUntil([&] { return by == "att-U2att-U1"; }));
+    CHECK(c.has("peer data-channel 12"));
+    CHECK(!c.has("peer data-channel 22")); // I share nothing: nothing is said
+    call.setSharing(Call::Sharing::Drawing, true);
+    CHECK(pumpUntil([&] { return c.has("2a020801") || c.has("2a0208012206"); }));
+    CHECK(pumpUntil([&] { return c.has("6465736b746f703a73637265656e"); })); // desktop:screen
     call.setMuted(true); // ends the fake's screen
     REQUIRE(pumpUntil([&] { return call.videos().size() == 1; }));
     CHECK(call.videos()[0] == cam); // the camera keeps its slot

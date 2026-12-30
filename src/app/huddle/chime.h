@@ -24,6 +24,7 @@ enum class Type : uint32_t {
     AudioStreams  = 18,
     PingPong      = 19,
     AudioStatus   = 20,
+    DataMessage   = 22,
 };
 
 struct Turn {
@@ -52,6 +53,9 @@ struct VideoSource {
     std::string attendee, externalUser;
 };
 
+struct DataMessage { // from another client, by way of the server
+    std::string topic, data, attendee;
+};
 struct Allocation {
     std::string label;
     uint32_t    stream = 0, group = 0;
@@ -74,6 +78,7 @@ struct Frame {
     std::vector<AudioStream> streams;     // AudioStreams
     std::vector<AudioLevel>  levels;      // AudioMetadata
     std::vector<VideoSource> videos;      // Index: all there are
+    std::vector<DataMessage> messages;    // DataMessage
     uint32_t                 audioStatus = 0;
     bool                     ping        = false; // PingPong: a ping to answer
     uint32_t                 pingId      = 0;
@@ -96,6 +101,8 @@ std::string subscribe(
 );
 std::string mute(int64_t nowMs, bool muted);
 std::string pingPong(int64_t nowMs, bool pong, uint32_t id);
+// To everyone else in the meeting; at most 2 KB.
+std::string dataMessage(int64_t nowMs, std::string_view topic, std::string_view data);
 std::string leave(int64_t nowMs);
 
 } // namespace huddle::chime
