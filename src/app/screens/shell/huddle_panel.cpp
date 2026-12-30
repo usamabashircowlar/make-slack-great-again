@@ -3,6 +3,7 @@
 #include "base/i18n.h"
 #include "gfx/icons_generated.h"
 #include "screens/shell/avatars.h"
+#include "screens/shell/huddle_reaction.h"
 #include "screens/shell/nav_chrome.h"
 
 #include <algorithm>
@@ -31,7 +32,8 @@ public:
         _avatar->setHitTransparent(true);
         setVisible(false);
     }
-    void set(const Person &p, Avatars &avatars) {
+    void set(const Person &p, Avatars &avatars, screens::Context &ctx) {
+        _reaction.set(*this, ctx, p.reaction, 18);
         _name = p.name;
         _avatar->setBitmap(avatars.get(p.picture, kFacePx));
         _avatar->setInitial(p.name);
@@ -43,8 +45,11 @@ public:
         setVisible(true);
     }
     std::string tooltip() const override { return _name; }
-    void        layout() override { _avatar->setFrame({kRing + 1, kRing + 1, kFacePx, kFacePx}); }
-    void        paint(gfx::Painter &p) override {
+    void        layout() override {
+        _avatar->setFrame({kRing + 1, kRing + 1, kFacePx, kFacePx});
+        _reaction.place({width() - 18, 0, 18, 18});
+    }
+    void paint(gfx::Painter &p) override {
         const RectF b = bounds();
         if (_talking)
             p.strokeRoundRect(
@@ -60,9 +65,10 @@ public:
     }
 
 private:
-    Avatar     *_avatar;
-    std::string _name;
-    bool        _talking = false, _muted = false;
+    Avatar        *_avatar;
+    HuddleReaction _reaction;
+    std::string    _name;
+    bool           _talking = false, _muted = false;
 };
 
 class HuddlePanel::Pill final : public Clickable {
@@ -90,7 +96,7 @@ private:
     Label    *_text;
 };
 
-HuddlePanel::HuddlePanel(Avatars &avatars) : _avatars(avatars) {
+HuddlePanel::HuddlePanel(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(avatars) {
     style().margins(8, 4, 8, 4).padding(10, 8).spacing(8).noShrink();
     setBackground(C::SidebarHover, 8);
 
@@ -124,6 +130,11 @@ HuddlePanel::HuddlePanel(Avatars &avatars) : _avatars(avatars) {
     _camera = tool(Icon::VideoOff, tr("Turn camera on"), onCamera);
     _share  = tool(Icon::MonitorUp, tr("Share your screen"), onShare);
     _window = tool(Icon::Maximize2, tr("Open the huddle window"), onWindow);
+    _react  = _tools->add<GlyphButton>(Icon::Smile, 28, 16, C::SidebarTextMuted, tr("React"));
+    _react->onClick = [this] {
+        if (onReact)
+            onReact(_react->windowRect());
+    };
     _tools->add<View>()->style().flex(1);
     _devices = _tools->add<GlyphButton>(
         Icon::Settings2, 28, 16, C::SidebarTextMuted, tr("Microphone, speakers and camera")
@@ -163,7 +174,7 @@ void HuddlePanel::showFaces() {
     const size_t n = _look.people.size();
     for (size_t i = 0; i < kFaces; ++i)
         if (i < n)
-            _face[i]->set(_look.people[i], _avatars);
+            _face[i]->set(_look.people[i], _avatars, _ctx);
         else
             _face[i]->setVisible(false);
     _more->setText(n > kFaces ? "+" + std::to_string(n - kFaces) : std::string());

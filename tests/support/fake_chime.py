@@ -161,6 +161,8 @@ class Handler(socketserver.StreamRequestHandler):
         elif kind == 22:
             d = parse(parse(m[23])[1])
             log(path, 'peer %s %s' % (d[1].decode(), d[2].hex()))
+            if d[2][:1] == b'\x0a':  # I react: so does U2
+                self.peer('0a080a0474616461100222066174742d5532')
             if d[2][:1] == b'\x12':  # a line of mine: U2 answers with one on my screen
                 self.peer('120a080322066174742d553122066174742d5532')
         elif kind == 19:
@@ -214,7 +216,8 @@ def repeat():
 def helper():
     path = os.environ['FAKE_HUDDLE_LOG']
     log(path, 'engine-start ' + ' '.join(sys.argv[1:]))
-    print('mic 1 Headset\nspeaker 2 Speakers\ncamera 0 Webcam\ndevices-end', flush=True)
+    print(os.environ.get('FAKE_DEVICES', 'mic 1 Headset;speaker 2 Speakers;camera 0 Webcam')
+          .replace(';', '\n') + '\ndevices-end', flush=True)
     for line in sys.stdin:
         line = line.strip()
         log(path, 'engine ' + line)

@@ -87,8 +87,16 @@ public:
     void leave();
 
     void setMuted(bool on);
-    void useMic(int number);
-    void useSpeaker(int number);
+    // The devices used last, by name: a number changes with what is plugged
+    // in. One that isn't there is waited for ("" = the system's choice).
+    struct Devices {
+        std::string mic, speaker, camera;
+        bool        operator==(const Devices &) const = default;
+    };
+    void           prefer(Devices d);
+    const Devices &preferred() const { return _prefer; }
+    void           useMic(int number);
+    void           useSpeaker(int number);
 
     State                      state() const { return _state; }
     const std::string         &error() const { return _error; }
@@ -124,6 +132,10 @@ public:
     void setSharing(Sharing s, bool monitor);
     void draw(const Draw &d);                                          // d.item: whose screen
     prim::Fn<void(const std::string &attendee, const Draw &d)> onDraw; // someone's, mine excluded
+
+    // An emoji for everybody to see over my picture, and theirs over theirs.
+    void react(std::string_view name, std::string_view url = {});
+    prim::Fn<void(const std::string &attendee, const std::string &name)> onReaction;
 
     bool             ownScreen = false; // list the screen I share too (tests)
     prim::Fn<void()> onChanged;
@@ -168,6 +180,7 @@ private:
     bool                     _camera = false, _watching = false, _share = false, _media = false;
     int                      _cameraNumber = -1;
     SharedPlace              _place;
+    Devices                  _prefer;
     Sharing                  _sharing       = Sharing::Nothing;
     bool                     _sharesMonitor = false;
     std::vector<std::string> _drawable; // attendees whose screens we may draw on

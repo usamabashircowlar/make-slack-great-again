@@ -28,6 +28,7 @@
 #include "base/str.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
+#include "app/huddle/call.h"
 #include "screens/shell/huddle_panel.h"
 #include "screens/shell/huddle_stage.h"
 #include "screens/shell/pick_field.h"
@@ -7797,8 +7798,39 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
         CHECK(!w.sh->huddleStage() && w.sh->huddleCall()); // the call goes on
         panel.onWindow();
         REQUIRE(w.sh->huddleStage());
+        {
+            const auto &stage = *w.sh->huddleStage();
+            REQUIRE(until([&] { return stage.look().people.size() >= 2; }));
+            const auto reactions = [&] {
+                std::string all;
+                for (const auto &p : stage.look().people)
+                    all += p.reaction + ",";
+                return all;
+            };
+            w.sh->reactInHuddle("tada"); // mine at once, U2's answer after
+            CHECK(until([&] {
+                return std::count_if(
+                           stage.look().people.begin(),
+                           stage.look().people.end(),
+                           [](const auto &p) { return p.reaction == "tada"; }
+                       ) == 2;
+            }));
+            CHECK(panel.look().people[0].reaction == "tada");
+            CHECK(until([&] { return reactions().find("tada") == std::string::npos; }, 9000));
+        }
         w.sh->huddleStage()->onLeave();
         CHECK(until([&] { return !w.sh->huddleCall() && !w.sh->huddleStage(); }));
+        // The microphone chosen is there again in the next huddle.
+        w.sh->header().huddle()->onClick();
+        REQUIRE(until([&] { return w.sh->huddleCall() && !w.sh->huddleCall()->mics().empty(); }));
+        CHECK(w.sh->huddleCall()->mic() == -1);
+        w.sh->chooseHuddleDevice(3); // the menu's "Headset"
+        CHECK(w.sh->huddleCall()->mic() == 1);
+        panel.onLeave();
+        w.sh->header().huddle()->onClick();
+        CHECK(until([&] { return w.sh->huddleCall() && w.sh->huddleCall()->mic() == 1; }));
+        CHECK_STR(w.settings.huddleMic, "Headset");
+        panel.onLeave();
         // One in a DM rings until it is taken, dismissed or over.
         invite(false);
         invite(true);

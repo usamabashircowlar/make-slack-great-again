@@ -4,6 +4,7 @@
 #include "base/time.h"
 #include "gfx/icons_generated.h"
 #include "screens/shell/avatars.h"
+#include "screens/shell/huddle_reaction.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,7 +33,8 @@ public:
         _name = add<Label>("", Font::SmallSemibold, C::AccentText);
         _name->setMaxLines(1);
     }
-    void set(const Person &p, Avatars &avatars) {
+    void set(const Person &p, Avatars &avatars, screens::Context &ctx) {
+        _reaction.set(*this, ctx, p.reaction, 48);
         if (p.slot != who.slot)
             _bmp = {}; // someone else's last picture
         who = p;
@@ -111,6 +113,7 @@ public:
     void layout() override {
         const float a = std::clamp(std::min(width(), height()) * .4f, 32.f, 72.f);
         _avatar->setFrame({std::round((width() - a) / 2), std::round((height() - a) / 2), a, a});
+        _reaction.place({width() - 58, 10, 48, 48});
         const SizeF s = _name->measure(kInf, kInf);
         const float x = who.muted && !who.screen ? 30 : 14;
         _name->setFrame({x, height() - 28, std::min(s.w, width() - x - 14), 20});
@@ -187,6 +190,7 @@ private:
     int64_t         _sentAt = 0;
     Avatar         *_avatar;
     Label          *_name;
+    HuddleReaction  _reaction;
     gfx::Bitmap     _bmp;
 };
 
@@ -246,7 +250,7 @@ private:
     bool _danger;
 };
 
-HuddleStage::HuddleStage(Avatars &avatars) : _avatars(avatars) {
+HuddleStage::HuddleStage(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(avatars) {
     style().dir = Dir::None;
 #ifndef __APPLE__
     _top = kTopH;
@@ -279,10 +283,15 @@ HuddleStage::HuddleStage(Avatars &avatars) : _avatars(avatars) {
         };
         return b;
     };
-    _mute   = round(Icon::Mic, tr("Mute"), onMute);
-    _camera = round(Icon::VideoOff, tr("Turn camera on"), onCamera);
-    _share  = round(Icon::MonitorUp, tr("Share your screen"), onShare);
-    _leave  = round(Icon::LogOut, tr("Leave"), onLeave);
+    _mute           = round(Icon::Mic, tr("Mute"), onMute);
+    _camera         = round(Icon::VideoOff, tr("Turn camera on"), onCamera);
+    _share          = round(Icon::MonitorUp, tr("Share your screen"), onShare);
+    _react          = _bar->add<Round>(Icon::Smile, tr("React"));
+    _react->onClick = [this] {
+        if (onReact)
+            onReact(_react->windowRect());
+    };
+    _leave = round(Icon::LogOut, tr("Leave"), onLeave);
     _leave->set(Icon::LogOut, tr("Leave"), true);
 }
 
@@ -320,7 +329,7 @@ void HuddleStage::show(Look look) {
                 if (onDraw)
                     onDraw(d);
             };
-            _tiles[i]->set(_look.people[i], _avatars);
+            _tiles[i]->set(_look.people[i], _avatars, _ctx);
         }
     }
     invalidateLayout();

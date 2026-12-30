@@ -951,7 +951,7 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
         if (_menus)
             _menus->showChat(conv, at);
     };
-    _huddle = add<HuddlePanel>(avatars);
+    _huddle = add<HuddlePanel>(ctx, avatars);
     _footer = add<SidebarFooter>(*this, ctx, avatars);
 
     _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {

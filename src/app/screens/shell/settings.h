@@ -133,6 +133,8 @@ struct Settings {
     // window (Window::requestAttention). Off by default: GNOME notifies twice.
     bool        requestAttention    = false;
     std::string soundId             = "bundled:notify";
+    // The devices of the last huddle, by name; "" = the system's.
+    std::string huddleMic, huddleSpeaker, huddleCamera;
 
     // ── AI assistance ───────────────────────────────────────────────────────
     std::vector<AiProvider> ai;            // presets first

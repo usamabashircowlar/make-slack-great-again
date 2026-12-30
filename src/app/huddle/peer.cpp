@@ -2,6 +2,7 @@
 
 #include "app/huddle/wire.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace huddle {
@@ -73,6 +74,27 @@ bool decodePeer(std::string_view data, PeerMessage &out) {
     out = {};
     return each(data, [&](Reader &r) {
         switch (r.field) {
+        case 1: { // emoji = 1, type = 2 (3 = a GIF's address: not shown)
+            std::string_view name;
+            uint64_t         type = 2;
+            if (!each(r.data, [&](Reader &e) {
+                    if (e.field == 1)
+                        name = e.data;
+                    else if (e.field == 2)
+                        type = e.number;
+                    return true;
+                }))
+                return false;
+            if (name.starts_with(':') && name.ends_with(':') && name.size() > 2)
+                name = name.substr(1, name.size() - 2);
+            const bool sound = !name.empty() && name.size() <= 100 &&
+                               std::none_of(name.begin(), name.end(), [](char c) {
+                                   return uint8_t(c) <= ' ' || c == '/';
+                               });
+            if (type != 3 && sound)
+                out.reaction = name;
+            return true;
+        }
         case 2:
             return draw(r.data, out.draw);
         case 4:
@@ -112,6 +134,15 @@ std::string encodeDraw(std::string_view from, const Draw &d) {
         real(body, 6, d.at[1]);
     }
     return message(2, body, from);
+}
+
+std::string encodeReaction(std::string_view from, std::string_view name, std::string_view url) {
+    std::string body;
+    bytes(body, 1, name);
+    num(body, 2, 2); // Standard
+    if (!url.empty())
+        bytes(body, 3, url);
+    return message(1, body, from);
 }
 
 std::string encodeMayDraw(std::string_view from, bool yes) {

@@ -14,6 +14,9 @@
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_panel.h"
 #include "screens/shell/sidebar.h"
+#ifdef MSGA_HAVE_MESSAGES
+#include "screens/messages/emoji_picker.h"
+#endif
 #include "ui/widgets.h"
 
 #include <algorithm>
@@ -28,6 +31,8 @@ namespace shell {
 
 namespace {
 
+constexpr int kReactionMs = 6000;
+constexpr int kSpeaker = 1000, kCamera = 2000; // the devices menu: 2 + N is microphone N
 // A huddle in a DM rings like a call, for half a minute.
 constexpr int kRingMs = 3000, kRings = 10;
 
@@ -78,6 +83,7 @@ void Shell::buildHuddles() {
     _huddlePanel->onShare   = [this] { shareScreen(!_huddles->share); };
     _huddlePanel->onWindow  = [this] { openHuddleWindow(true); };
     _huddlePanel->onDevices = [this](ui::RectF at) { showHuddleDevices(at); };
+    _huddlePanel->onReact   = [this](ui::RectF at) { pickHuddleReaction(_win, at); };
     _huddlePanel->onTitle   = [this] {
         const Huddles::Where w = _huddles->call ? _huddles->at : _huddles->invite;
         if (w.conv.empty())
@@ -164,6 +170,11 @@ void Shell::startHuddle(const std::string &key, const std::string &convId) {
     h.call->onPicture = [this](int slot, const uint32_t *px, int w, int ht) {
         if (_huddles->stage)
             _huddles->stage->picture(slot, px, w, ht);
+    };
+    h.call->prefer({_settings.huddleMic, _settings.huddleSpeaker, _settings.huddleCamera});
+    h.reactions.clear();
+    h.call->onReaction = [this](const std::string &who, const std::string &name) {
+        showHuddleReaction(who, name);
     };
     h.hue          = int(base::monotonicMs() % 360);
     h.call->onDraw = [this](const std::string &who, const huddle::Draw &d) {
@@ -296,6 +307,13 @@ void Shell::refreshHuddle() {
     case State::Ended:
         break;
     }
+    std::erase_if(h.reactions, [now = base::monotonicMs()](const auto &r) {
+        return now >= r.second.until;
+    });
+    const auto reactionOf = [&](const std::string &attendee) {
+        const auto it = h.reactions.find(attendee);
+        return it == h.reactions.end() ? std::string() : it->second.name;
+    };
     // Me first; someone on two devices once.
     std::vector<std::string> seen;
     const auto               add = [&](const huddle::Person &p, bool mine) {
@@ -307,7 +325,8 @@ void Shell::refreshHuddle() {
             {u == model::kNoUser ? tr("Someone") : std::string(st->user(u).label()),
              u == model::kNoUser ? std::string() : st->user(u).avatar,
              mine ? call.talking() : p.talking,
-             mine ? call.muted() : p.muted}
+             mine ? call.muted() : p.muted,
+             reactionOf(p.attendee)}
         );
     };
     for (const bool mine : {true, false})
@@ -335,6 +354,7 @@ void Shell::setHuddleCamera(bool on, int number) {
     if (!_huddles->call)
         return;
     _huddles->call->setCamera(on, number);
+    keepHuddleDevices();
     if (on)
         openHuddleWindow(true); // to see oneself
 }
@@ -366,6 +386,47 @@ void Shell::shareScreen(bool on) {
     const huddle::Seat &seat = h.call->seat();
     h.share->share(seat, huddle::Engine::find());
     refreshHuddle();
+}
+
+// The choice is for the next huddle too. A device that is away keeps its
+// place: only a choice made changes it.
+void Shell::keepHuddleDevices() {
+    const huddle::Call::Devices &d = _huddles->call->preferred();
+    if (d ==
+        huddle::Call::Devices{_settings.huddleMic, _settings.huddleSpeaker, _settings.huddleCamera})
+        return;
+    _settings.huddleMic     = d.mic;
+    _settings.huddleSpeaker = d.speaker;
+    _settings.huddleCamera  = d.camera;
+    saveSettingsSoon();
+}
+
+void Shell::pickHuddleReaction(ui::Window &w, ui::RectF at) {
+#ifdef MSGA_HAVE_MESSAGES
+    if (_huddles->call)
+        screens::EmojiPicker::show(w, at, _ctx, [this](const std::string &name) {
+            reactInHuddle(name);
+        });
+#else
+    (void)w, (void)at;
+#endif
+}
+
+void Shell::reactInHuddle(const std::string &name) {
+    Huddles &h = *_huddles;
+    if (!h.call || h.call->state() != huddle::Call::State::Live)
+        return;
+    std::string url;
+    if (const model::Store *st = storeFor(h.at.key))
+        if (std::string image = st->emojiFor(name).image; image.starts_with("https://"))
+            url = std::move(image);
+    h.call->react(name, url);
+    showHuddleReaction(h.call->seat().attendee, name);
+}
+
+void Shell::showHuddleReaction(const std::string &attendee, const std::string &name) {
+    _huddles->reactions[attendee] = {name, base::monotonicMs() + kReactionMs};
+    huddleSoon(); // the clock takes it away
 }
 
 void Shell::shareLive() {
@@ -424,7 +485,7 @@ void Shell::openHuddleWindow(bool front) {
         });
     };
     w.root().style().row();
-    h.stage = w.root().add<HuddleStage>(_avatars);
+    h.stage = w.root().add<HuddleStage>(_ctx, _avatars);
     h.stage->style().flex(1);
     h.stage->setTitle(d.title);
     h.stage->onClose    = [this] { _huddles->window->onCloseRequested(); };
@@ -441,8 +502,12 @@ void Shell::openHuddleWindow(bool front) {
             setHuddleCamera(!_huddles->call->cameraOn());
     };
     h.stage->onShare = _huddlePanel->onShare;
-    h.stage->hue     = h.hue;
-    h.stage->onDraw  = [this](const huddle::Draw &d) {
+    h.stage->onReact = [this](ui::RectF at) {
+        if (_huddles->window)
+            pickHuddleReaction(*_huddles->window, at);
+    };
+    h.stage->hue    = h.hue;
+    h.stage->onDraw = [this](const huddle::Draw &d) {
         if (_huddles->call)
             _huddles->call->draw(d);
     };
@@ -511,6 +576,8 @@ void Shell::refreshHuddleWindow() {
             HuddleStage::Person p = person(who.user);
             p.muted               = mine ? call.muted() : who.muted;
             p.talking             = mine ? call.talking() : who.talking;
+            if (const auto it = h.reactions.find(who.attendee); it != h.reactions.end())
+                p.reaction = it->second.name;
             if (mine && call.cameraOn())
                 p.slot = 0;
             for (const huddle::Video &v : call.videos())
@@ -571,11 +638,22 @@ void Shell::huddleWorkspaceGone(const std::string &key) {
     }
 }
 
+void Shell::chooseHuddleDevice(int id) {
+    if (!_huddles->call)
+        return;
+    if (id >= kCamera)
+        setHuddleCamera(true, id - kCamera);
+    else if (id >= kSpeaker)
+        _huddles->call->useSpeaker(id - kSpeaker - 1);
+    else
+        _huddles->call->useMic(id - 2);
+    keepHuddleDevices();
+}
+
 void Shell::showHuddleDevices(ui::RectF at) {
     const huddle::Call *call = huddleCall();
     if (!call)
         return;
-    constexpr int             kSpeaker = 1000, kCamera = 2000;
     std::vector<ui::MenuItem> items;
     const auto                list =
         [&](std::string head, const std::vector<huddle::Device> &all, int now, int base) {
@@ -611,16 +689,7 @@ void Shell::showHuddleDevices(ui::RectF at) {
         _win,
         at,
         std::move(items),
-        [this](int id) {
-            if (!_huddles->call)
-                return;
-            if (id >= kCamera)
-                setHuddleCamera(true, id - kCamera);
-            else if (id >= kSpeaker)
-                _huddles->call->useSpeaker(id - kSpeaker - 1);
-            else
-                _huddles->call->useMic(id - 2);
-        },
+        [this](int id) { chooseHuddleDevice(id); },
         ui::Popup::Place::Above
     );
 }

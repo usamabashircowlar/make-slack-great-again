@@ -35,6 +35,22 @@ void retire(plat::App &app, std::unique_ptr<T> &p) {
 
 } // namespace
 
+namespace {
+std::string nameOf(const std::vector<Device> &all, int number) {
+    for (const Device &d : all)
+        if (d.number == number)
+            return d.name;
+    return {};
+}
+int numberOf(const std::vector<Device> &all, const std::string &name) {
+    if (!name.empty())
+        for (const Device &d : all)
+            if (d.name == name)
+                return d.number;
+    return -1;
+}
+} // namespace
+
 std::string attendeeUser(std::string_view externalUser) {
     const size_t dash = externalUser.rfind('-');
     return std::string(
@@ -235,10 +251,7 @@ void Call::startMedia(const chime::Turn &turn) {
             return end("engine");
     }
     _engine->send(_muted ? "mute 1" : "mute 0");
-    if (_mic >= 0)
-        _engine->send("mic " + std::to_string(_mic));
-    if (_speaker >= 0)
-        _engine->send("speaker " + std::to_string(_speaker));
+    _mic = _speaker = -1; // this process's own numbers come with its list
     _engine->send("user " + turn.user);
     _engine->send("pass " + turn.password);
     for (const std::string &u : turn.uris)
@@ -367,6 +380,8 @@ void Call::onPeer(const chime::DataMessage &m) {
                 v.mayDraw = p.mayDraw != 0;
         changed();
     }
+    if (!p.reaction.empty() && onReaction)
+        onReaction(m.attendee, p.reaction);
     if (p.draw.kind != Draw::Kind::None && onDraw)
         onDraw(m.attendee, p.draw);
 }
@@ -390,6 +405,10 @@ void Call::setSize(int slot, int w, int h) {
 }
 
 void Call::setCamera(bool on, int number) {
+    if (on && number >= 0)
+        _prefer.camera = nameOf(_cameras, number);
+    else if (on)
+        number = numberOf(_cameras, _prefer.camera);
     if (_state == State::Ended || (on == _camera && (!on || number == _cameraNumber)))
         return;
     _camera       = on;
@@ -579,6 +598,15 @@ void Call::onLine(const std::string &line) {
         _mics     = std::exchange(_newMics, {});
         _speakers = std::exchange(_newSpeakers, {});
         _cameras  = std::exchange(_newCameras, {});
+        // By name again: the numbers may have moved since the last process.
+        if (const int n = numberOf(_mics, _prefer.mic); n != _mic) {
+            _mic = n;
+            _engine->send("mic " + std::to_string(n));
+        }
+        if (const int n = numberOf(_speakers, _prefer.speaker); n != _speaker) {
+            _speaker = n;
+            _engine->send("speaker " + std::to_string(n));
+        }
         changed();
     } else if (word == "error") {
         LOG_WARN("huddle", "engine: %s", arg.c_str());
@@ -598,18 +626,29 @@ void Call::setMuted(bool on) {
     changed();
 }
 
+void Call::prefer(Devices d) {
+    _prefer = std::move(d);
+}
+
 void Call::useMic(int number) {
-    _mic = number;
+    _mic        = number;
+    _prefer.mic = nameOf(_mics, number);
     if (_engine)
         _engine->send("mic " + std::to_string(number));
     changed();
 }
 
 void Call::useSpeaker(int number) {
-    _speaker = number;
+    _speaker        = number;
+    _prefer.speaker = nameOf(_speakers, number);
     if (_engine)
         _engine->send("speaker " + std::to_string(number));
     changed();
+}
+
+void Call::react(std::string_view name, std::string_view url) {
+    if (_state == State::Live && !name.empty())
+        send(chime::dataMessage(nowMs(), kPeerTopic, encodeReaction(_seat.attendee, name, url)));
 }
 
 } // namespace huddle

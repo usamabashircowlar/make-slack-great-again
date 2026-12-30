@@ -3806,6 +3806,10 @@ msgstr ""
 msgid "Open the huddle window"
 msgstr ""
 
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
+msgid "React"
+msgstr ""
+
 #: src/app/screens/shell/huddle_panel.cpp
 msgid "Microphone, speakers and camera"
 msgstr ""

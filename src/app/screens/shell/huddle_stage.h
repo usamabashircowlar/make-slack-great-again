@@ -4,6 +4,7 @@
 #pragma once
 
 #include "app/huddle/strokes.h"
+#include "screens/common/context.h"
 #include "ui/ui.h"
 
 #include "prim/fn.h"
@@ -23,6 +24,7 @@ public:
         int         slot    = -1; // their pictures'; -1 = no camera on
         bool        talking = false, muted = false;
         bool        screen = false;  // a shared screen, not a face
+        std::string reaction;        // an emoji over them for a while
         std::string attendee;        // whose
         bool        mayDraw = false; // on the shared screen, with the mouse
         bool        own     = false; // …mine: shown small, for me to check
@@ -34,7 +36,7 @@ public:
         std::string         status;
         bool                operator==(const Look &) const = default;
     };
-    explicit HuddleStage(Avatars &avatars);
+    HuddleStage(screens::Context &ctx, Avatars &avatars);
     ~HuddleStage() override;
 
     void                                  show(Look look);
@@ -57,6 +59,7 @@ public:
     plat::HitArea                          hitArea(plat::Point p) const; // the window's
     // The most a slot can show, in device pixels, whenever that changes.
     prim::Fn<void(int slot, int w, int h)> onSize;
+    prim::Fn<void(ui::RectF anchor)>       onReact; // the emoji button
 
     void layout() override;
     void paint(gfx::Painter &p) override;
@@ -65,6 +68,7 @@ private:
     class Tile;
     class Round;
     class Chrome;
+    screens::Context   &_ctx;
     Avatars            &_avatars;
     Look                _look;
     std::vector<Tile *> _tiles;
@@ -72,7 +76,7 @@ private:
     Chrome             *_max, *_close;
     float               _top = 0; // the strip's height; 0 = the OS has a title bar
     ui::View           *_bar;
-    Round              *_mute, *_camera, *_share, *_leave;
+    Round              *_mute, *_camera, *_share, *_react, *_leave;
 };
 
 } // namespace shell

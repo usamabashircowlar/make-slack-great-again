@@ -94,6 +94,12 @@ TEST("peer: drawing as Slack writes it") {
     CHECK(m.draw.kind == K::Hue && m.draw.hue == 210);
     CHECK(huddle::decodePeer(unhex("120a080322066174742d553122066174742d5532"), m));
     CHECK(m.draw.kind == K::End);
+    CHECK(huddle::decodePeer(unhex("0a080a0474616461100222066174742d5532"), m));
+    CHECK_STR(m.reaction, "tada");
+    CHECK(huddle::decodePeer(huddle::encodeReaction("me", ":+1::skin-tone-3:", "https://e/x"), m));
+    CHECK_STR(m.reaction, "+1::skin-tone-3");
+    for (const char *bad : {"", "a b", "https://e/x.gif"}) // no names of an emoji
+        CHECK(huddle::decodePeer(huddle::encodeReaction("me", bad, ""), m) && m.reaction.empty());
     CHECK(huddle::decodePeer(unhex("22066174742d55322a020801"), m) && m.mayDraw == 1);
     CHECK(huddle::decodePeer(unhex("22066174742d55322a00"), m) && m.mayDraw == 0);
     // Mine come back the same; nonsense is refused.
@@ -333,6 +339,41 @@ TEST("call: a screen is shared beside me, once something was picked") {
         CHECK_STR(share.error(), r.error);
     }
     ::unsetenv("FAKE_SCREEN");
+}
+
+TEST("call: devices are kept by name, whatever their numbers") {
+    Chime &c = chime();
+    ::setenv("FAKE_DEVICES", "mic 4 Webcam mic;mic 7 Headset;speaker 1 Headset;camera 3 Webcam", 1);
+    {
+        Call call(app(), quick());
+        call.prefer({"Headset", "Gone speakers", "Webcam"});
+        call.connect(seat(c, "/quiet"), FAKE_CHIME_SCRIPT);
+        REQUIRE(pumpUntil([&] { return call.state() == State::Live && !call.mics().empty(); }));
+        CHECK(pumpUntil([&] { return c.has("engine mic 7"); }));
+        CHECK(call.mic() == 7);
+        CHECK(call.speaker() == -1 && !c.has("engine speaker")); // the system's, meanwhile
+        call.setCamera(true);                                    // "on" is the one used last
+        CHECK(pumpUntil([&] { return c.has("engine camera 3"); }));
+        call.useMic(4);
+        CHECK_STR(call.preferred().mic, "Webcam mic");
+        CHECK_STR(call.preferred().speaker, "Gone speakers"); // still waited for
+        call.useMic(-1);
+        CHECK_STR(call.preferred().mic, "");
+    }
+    ::unsetenv("FAKE_DEVICES");
+}
+
+TEST("call: reactions go out and come in") {
+    Chime &c = chime();
+    Call   call(app(), quick());
+    call.connect(seat(c, "/quiet"), FAKE_CHIME_SCRIPT);
+    std::string got;
+    call.onReaction = [&](const std::string &who, const std::string &name) { got = who + name; };
+    call.react("tada"); // too early: dropped, not kept for later
+    REQUIRE(pumpUntil([&] { return call.state() == State::Live; }));
+    call.react("tada");
+    CHECK(pumpUntil([&] { return got == "att-U2tada"; }));
+    CHECK(c.count("peer data-channel 0a") == 1);
 }
 
 TEST("slack: the seat comes from rooms.join, and goes back") {

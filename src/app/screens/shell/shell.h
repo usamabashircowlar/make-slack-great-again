@@ -366,6 +366,8 @@ public:
     HuddleStage                *huddleStage() const; // its window's, while open
     ui::Window                 *huddleWindow() const;
     int                         huddleRings() const; // rung for the one calling (tests)
+    void                        reactInHuddle(const std::string &name);
+    void                        chooseHuddleDevice(int menuId); // showHuddleDevices' items
     Composer                   &composer() { return *_composer; }
     Composer                   *threadComposer();
     // The thread panel (the messages screens' ThreadPanel), null without them.
@@ -529,6 +531,9 @@ private:
     void        showHuddleDevices(ui::RectF at);
     void        setHuddleCamera(bool on, int number = -1);
     void        shareScreen(bool on);
+    void        pickHuddleReaction(ui::Window &w, ui::RectF at);
+    void        showHuddleReaction(const std::string &attendee, const std::string &name);
+    void        keepHuddleDevices();
     void        shareLive(); // it is: who may draw on it
     void        openHuddleWindow(bool front);
     void        closeHuddleWindow();

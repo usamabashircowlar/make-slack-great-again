@@ -4,6 +4,7 @@
 // only shows what it is given: shell_huddle.cpp runs the call.
 #pragma once
 
+#include "screens/common/context.h"
 #include "ui/ui.h"
 
 #include "prim/fn.h"
@@ -22,6 +23,7 @@ public:
     struct Person {
         std::string name, picture;
         bool        talking = false, muted = false;
+        std::string reaction{}; // an emoji over them for a while
         bool        operator==(const Person &) const = default;
     };
     struct Look {
@@ -32,14 +34,14 @@ public:
         std::vector<Person> people;
         bool                operator==(const Look &) const = default;
     };
-    explicit HuddlePanel(Avatars &avatars);
+    HuddlePanel(screens::Context &ctx, Avatars &avatars);
     ~HuddlePanel() override;
 
     void        show(Look look); // None hides it
     const Look &look() const { return _look; }
 
     prim::Fn<void()> onTitle, onMute, onLeave, onJoin, onDismiss, onCamera, onShare, onWindow;
-    prim::Fn<void(ui::RectF anchor)> onDevices;
+    prim::Fn<void(ui::RectF anchor)> onDevices, onReact;
 
 private:
     class Face;
@@ -47,15 +49,16 @@ private:
     static constexpr size_t kFaces = 5; // the rest are "+3"
     void                    showFaces();
 
-    Avatars      &_avatars;
-    Look          _look;
-    ui::IconView *_icon;
-    ui::Label    *_title, *_status, *_more;
-    GlyphButton  *_camera, *_share, *_window, *_devices;
-    ui::View     *_tools;
-    ui::View     *_faces;
-    Pill         *_mute, *_leave, *_join, *_dismiss;
-    Face         *_face[kFaces];
+    screens::Context &_ctx;
+    Avatars          &_avatars;
+    Look              _look;
+    ui::IconView     *_icon;
+    ui::Label        *_title, *_status, *_more;
+    GlyphButton      *_camera, *_share, *_window, *_react, *_devices;
+    ui::View         *_tools;
+    ui::View         *_faces;
+    Pill             *_mute, *_leave, *_join, *_dismiss;
+    Face             *_face[kFaces];
 };
 
 } // namespace shell
