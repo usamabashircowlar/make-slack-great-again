@@ -1,0 +1,346 @@
+#include "app/huddle/call.h"
+
+#include "base/crypto.h"
+#include "base/log.h"
+#include "base/str.h"
+#include "base/time.h"
+
+#include <algorithm>
+#include <cstdlib>
+
+namespace huddle {
+
+namespace {
+
+// Chime's audio_status: the meeting is over, or this seat was taken elsewhere.
+constexpr uint32_t kJoinedElsewhere = 301, kMeetingEnded = 410, kCallEnded = 411;
+constexpr int      kTalkingLevel = 3; // of 100, my own microphone
+int64_t            nowMs() {
+    return base::nowSecs() * 1000;
+}
+
+constexpr int kTalkingVolume = 50; // -dBov: louder than this is speech
+
+// A closed socket or process may be the one whose callback runs now.
+template <class T>
+void retire(plat::App &app, std::unique_ptr<T> &p) {
+    if (p)
+        app.post([dead = std::shared_ptr<T>(std::move(p))] {});
+}
+
+} // namespace
+
+std::string attendeeUser(std::string_view externalUser) {
+    const size_t dash = externalUser.rfind('-');
+    return std::string(
+        dash == std::string_view::npos ? externalUser : externalUser.substr(dash + 1)
+    );
+}
+
+Call::Call(plat::App &app) : Call(app, Timing()) {}
+Call::Call(plat::App &app, Timing timing) : _app(app), _t(timing) {}
+
+Call::~Call() {
+    onChanged = nullptr;
+    if (_ws && _ws->isOpen())
+        _ws->sendBinary(chime::leave(nowMs()));
+    stop(_tickTimer);
+    stop(_retryTimer);
+    stop(_leaveTimer);
+}
+
+void Call::stop(plat::TimerId &t) {
+    if (t)
+        _app.cancelTimer(t);
+    t = 0;
+}
+
+void Call::changed() {
+    if (auto f = onChanged)
+        f();
+}
+
+void Call::setState(State s) {
+    if (_state == s)
+        return;
+    _state = s;
+    changed();
+}
+
+void Call::send(std::string frame) {
+    if (_ws)
+        _ws->sendBinary(frame);
+}
+
+void Call::connect(Seat seat, std::string helper) {
+    if (_state != State::Joining)
+        return; // left while the seat was on its way
+    _seat         = std::move(seat);
+    _helper       = std::move(helper);
+    _troubleSince = base::monotonicMs();
+    _tickTimer    = _app.addTimer(std::min(_t.pingMs, 1000), true, [this] { tick(); });
+    setState(State::Connecting);
+    attempt();
+}
+
+void Call::fail(std::string error) {
+    end(std::move(error));
+}
+
+void Call::end(std::string error) {
+    if (_state == State::Ended)
+        return;
+    stop(_tickTimer);
+    stop(_retryTimer);
+    retire(_app, _engine); // the microphone first
+    if (_ws && _ws->isOpen()) {
+        // A clean goodbye, so others see me go at once; its answer closes.
+        send(chime::leave(nowMs()));
+        _ws->onBinary = nullptr;
+        _ws->onClosed = nullptr;
+        _ws->close();
+    }
+    retire(_app, _ws);
+    _people.clear();
+    _talking = false;
+    _error   = std::move(error);
+    setState(State::Ended);
+}
+
+void Call::leave() {
+    end({});
+}
+
+void Call::drop() {
+    retire(_app, _engine);
+    retire(_app, _ws);
+    _turn    = {};
+    _talking = false;
+}
+
+void Call::attempt() {
+    _attemptAt = _heardAt = base::monotonicMs();
+    _pings                = 0;
+    _ws                   = std::make_unique<net::WebSocket>(_app);
+    _ws->onOpen           = [this] { send(chime::join(nowMs())); };
+    _ws->onBinary         = [this](std::string m) { onFrame(m); };
+    _ws->onClosed         = [this](int code, std::string reason) {
+        LOG_INFO("huddle", "signaling closed: %d %s", code, reason.c_str());
+        onClosed(code);
+    };
+    const char *sep = _seat.signalingUrl.find('?') == std::string::npos ? "?" : "&";
+    _ws->open(
+        str::concat(
+            {_seat.signalingUrl,
+             sep,
+             "X-Chime-Control-Protocol-Version=3&X-Amzn-Chime-Send-Close-On-Error=1"}
+        ),
+        {{"Sec-WebSocket-Protocol", "_aws_wt_session, " + _seat.joinToken}}
+    );
+}
+
+void Call::retry(const char *why) {
+    if (_state == State::Ended || _retryTimer)
+        return;
+    LOG_INFO("huddle", "reconnecting: %s", why);
+    const int64_t now = base::monotonicMs();
+    if (_state == State::Live) {
+        _troubleSince = now;
+        _tries        = 0;
+    }
+    drop();
+    if (now - _troubleSince >= _t.giveUpMs)
+        return end(_liveSince ? "lost" : "connect");
+    if (_liveSince)
+        setState(State::Reconnecting);
+    const int wait = std::min(_t.retryMs << std::min(_tries++, 3), 8 * _t.retryMs);
+    _retryTimer    = _app.addTimer(wait, false, [this] {
+        _retryTimer = 0;
+        attempt();
+    });
+}
+
+void Call::onClosed(int code) {
+    // 4xxx: Chime's own words (4410: the meeting is over); no use asking again.
+    if (code == 4410 || code == 4403 || code == 4401)
+        return end(code == 4410 ? "" : "refused");
+    retry("signaling closed");
+}
+
+void Call::tick() {
+    const int64_t now = base::monotonicMs();
+    if (_retryTimer || !_ws)
+        return;
+    if (now - _heardAt > _t.silenceMs)
+        return retry("no answer");
+    if (_state != State::Live && now - _attemptAt > _t.connectMs)
+        return retry("too slow");
+    if (_ws->isOpen() && now - _attemptAt >= int64_t(_pings + 1) * _t.pingMs)
+        send(chime::pingPong(nowMs(), false, ++_pings));
+}
+
+void Call::startMedia(const chime::Turn &turn) {
+    _engine         = std::make_unique<Engine>(_app);
+    _engine->onLine = [this](std::string line) { onLine(line); };
+    _engine->onExit = [this] { retry("the call engine stopped"); };
+    if (!_engine->start(_helper))
+        return end("engine");
+    _engine->send(_muted ? "mute 1" : "mute 0");
+    if (_mic >= 0)
+        _engine->send("mic " + std::to_string(_mic));
+    if (_speaker >= 0)
+        _engine->send("speaker " + std::to_string(_speaker));
+    _engine->send("user " + turn.user);
+    _engine->send("pass " + turn.password);
+    for (const std::string &u : turn.uris)
+        _engine->send("uri " + u);
+    _engine->send("go");
+}
+
+void Call::onFrame(std::string_view message) {
+    chime::Frame f;
+    if (!chime::decode(message, f)) {
+        LOG_WARN("huddle", "a frame of %d bytes makes no sense", int(message.size()));
+        return;
+    }
+    _heardAt = base::monotonicMs();
+    if (f.status) {
+        LOG_WARN("huddle", "signaling error %u: %s", f.status, f.error.c_str());
+        if (f.status == kMeetingEnded)
+            return end({});
+        return f.status == 403 || f.status == 401 ? end("refused") : retry("signaling error");
+    }
+    switch (f.type) {
+    case chime::Type::JoinAck:
+        _turn = std::move(f.turn);
+        break;
+    case chime::Type::Index: // the first one says the meeting is ready
+        if (!_engine && !_turn.uris.empty())
+            startMedia(_turn);
+        break;
+    case chime::Type::SubscribeAck:
+        if (_engine && !f.sdpAnswer.empty())
+            _engine->send("answer " + crypto::base64(f.sdpAnswer));
+        break;
+    case chime::Type::PingPong:
+        if (f.ping)
+            send(chime::pingPong(nowMs(), true, f.pingId));
+        break;
+    case chime::Type::AudioStatus:
+        if (f.audioStatus == kMeetingEnded || f.audioStatus == kCallEnded)
+            end({});
+        else if (f.audioStatus == kJoinedElsewhere)
+            end("elsewhere");
+        break;
+    case chime::Type::AudioStreams: {
+        for (chime::AudioStream &s : f.streams) {
+            const auto it = std::find_if(_people.begin(), _people.end(), [&](const Person &p) {
+                return s.attendee.empty() ? p.stream == s.id : p.attendee == s.attendee;
+            });
+            // A stream that names nobody, or was dropped, is someone gone.
+            if (s.attendee.empty() || s.dropped) {
+                if (it != _people.end())
+                    _people.erase(it);
+                continue;
+            }
+            Person &p  = it != _people.end() ? *it : _people.emplace_back();
+            p.stream   = s.id;
+            p.muted    = s.muted;
+            p.attendee = std::move(s.attendee);
+            if (!s.externalUser.empty())
+                p.user = attendeeUser(s.externalUser);
+        }
+        changed();
+        break;
+    }
+    case chime::Type::AudioMetadata: {
+        bool any = false;
+        for (const chime::AudioLevel &l : f.levels)
+            for (Person &p : _people) {
+                if (p.stream != l.id)
+                    continue;
+                const bool muted = l.muted < 0 ? p.muted : l.muted != 0;
+                const bool talking =
+                    !muted && (l.volume < 0 ? p.talking : l.volume < kTalkingVolume);
+                any |= muted != p.muted || talking != p.talking;
+                p.muted   = muted;
+                p.talking = talking;
+            }
+        if (any)
+            changed();
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void Call::onLine(const std::string &line) {
+    const size_t           space = line.find(' ');
+    const std::string_view word  = std::string_view(line).substr(0, space);
+    const std::string      arg   = space == std::string::npos ? "" : line.substr(space + 1);
+    if (word == "offer") {
+        std::string sdp;
+        if (!crypto::base64Decode(arg, &sdp))
+            return retry("a broken offer");
+        // How Chime knows a client that speaks Unified Plan.
+        if (const size_t at = sdp.find("o=-"); at != std::string::npos)
+            sdp.replace(at, 3, "o=mozilla-native");
+        send(chime::subscribe(nowMs(), sdp, _seat.audioHost, _seat.attendee, _muted));
+    } else if (word == "state") {
+        if (arg == "connected") {
+            _tries = 0;
+            if (!_liveSince)
+                _liveSince = base::monotonicMs();
+            setState(State::Live);
+        } else if (arg == "failed") {
+            retry("the media connection failed");
+        }
+    } else if (word == "level") {
+        const bool talking = std::atoi(arg.c_str()) >= kTalkingLevel;
+        if (talking != _talking) {
+            _talking = talking;
+            changed();
+        }
+    } else if (word == "mic" || word == "speaker") {
+        const size_t at = arg.find(' ');
+        if (at != std::string::npos)
+            (word == "mic" ? _newMics : _newSpeakers)
+                .push_back({std::atoi(arg.c_str()), arg.substr(at + 1)});
+    } else if (word == "devices-end") {
+        _mics     = std::exchange(_newMics, {});
+        _speakers = std::exchange(_newSpeakers, {});
+        changed();
+    } else if (word == "error") {
+        LOG_WARN("huddle", "engine: %s", arg.c_str());
+        retry("the call engine failed");
+    } else if (word == "warn") {
+        LOG_WARN("huddle", "engine: %s", arg.c_str());
+    }
+}
+
+void Call::setMuted(bool on) {
+    if (_muted == on)
+        return;
+    _muted = on;
+    if (_engine)
+        _engine->send(on ? "mute 1" : "mute 0"); // the microphone, whatever the network does
+    send(chime::mute(nowMs(), on));
+    changed();
+}
+
+void Call::useMic(int number) {
+    _mic = number;
+    if (_engine)
+        _engine->send("mic " + std::to_string(number));
+    changed();
+}
+
+void Call::useSpeaker(int number) {
+    _speaker = number;
+    if (_engine)
+        _engine->send("speaker " + std::to_string(number));
+    changed();
+}
+
+} // namespace huddle

@@ -26,6 +26,9 @@ add_library(msga_app_core STATIC
     media/sounds.cpp
     media/audio_errors.cpp
     media/audio_player.cpp
+    huddle/chime.cpp
+    huddle/engine.cpp
+    huddle/call.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
 )
 # The notification chime (sfx/notify.wav) compiled in as a byte array.

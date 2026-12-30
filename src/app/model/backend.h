@@ -409,6 +409,7 @@ public:
     // (the fields the shell gates on).
     struct Capabilities {
         bool huddles          = false; // header huddle button, sidebar huddle pills
+        bool huddleCalls      = false; // …and I can sit in one here (joinHuddle)
         bool replyBroadcast   = false; // "Also send to channel" under the thread composer
         bool scheduledSend    = false; // the composer's schedule-send chevron
         bool memberList       = false; // the header's members button opens the list
@@ -594,6 +595,18 @@ public:
         if (done)
             done(false, "not supported");
     }
+    // A seat in the conversation's huddle, which starts when there is none
+    // (Capabilities::huddleCalls; app/huddle/call.h does the talking). The
+    // token is a secret. An error is in words. leaveHuddle gives it back.
+    struct HuddleSeat {
+        std::string signalingUrl, audioHost, attendee, joinToken, callId;
+    };
+    virtual void joinHuddle(ConvRef conv, prim::Fn<void(HuddleSeat, std::string error)> done) {
+        (void)conv;
+        if (done)
+            done({}, "not supported");
+    }
+    virtual void leaveHuddle(ConvRef conv, const HuddleSeat &seat) { (void)conv, (void)seat; }
     // A GIF search service of the backend's own (the demo's stand-in GIPHY);
     // without one the composer's picker asks for a GIPHY key. An empty query
     // is "trending".

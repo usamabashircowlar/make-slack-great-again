@@ -21,6 +21,7 @@
 #include "base/i18n.h"
 #include "base/log.h"
 #include "base/mime.h"
+#include "base/process.h"
 #include "base/str.h"
 #include "base/time.h"
 #include "plat/plat.h"
@@ -2427,6 +2428,58 @@ void SlackBackend::loadMembers(ConvRef conv, MembersDone done) {
     ms->conv = conv;
     ms->done = std::move(done);
     _write->members(std::move(ms));
+}
+
+// The web client's own call (undocumented): it starts the huddle or joins the
+// one there is, and answers with an Amazon Chime meeting and my place in it.
+void SlackBackend::joinHuddle(ConvRef conv, prim::Fn<void(HuddleSeat, std::string error)> done) {
+    if (conv >= _store.conversationCount())
+        return done({}, i18n::tr("Couldn't join the huddle."));
+    api("rooms.join",
+        net::formEncode({{"channel_id", convId(conv)}, {"regions", "us-east-2"}}),
+        [done = std::move(done)](const json::Document &doc, const std::string &err) {
+            if (err == "cancelled")
+                return;
+            if (!err.empty()) {
+                LOG_WARN("slack", "rooms.join: %s", err.c_str());
+                return done(
+                    {},
+                    err == "cannot_huddle_here" ? i18n::tr("Slack doesn't allow huddles here.")
+                                                : friendlySendError(err)
+                );
+            }
+            const json::Value call = doc.root()["call"], room = call["free_willy"];
+            const json::Value urls = room["meeting"]["MediaPlacement"], me = room["attendee"];
+            HuddleSeat        s;
+            s.signalingUrl = std::string(urls["SignalingUrl"].str());
+            s.audioHost    = std::string(urls["AudioHostUrl"].str());
+            s.attendee     = std::string(me["AttendeeId"].str());
+            s.joinToken    = std::string(me["JoinToken"].str());
+            s.callId       = std::string(call["call_id"].str());
+            // The token goes to Amazon's servers, over TLS, and nowhere else.
+            net::Url   u;
+            const bool sound =
+                u.parse(s.signalingUrl) && ((u.secure() && u.host.ends_with(".chime.aws")) ||
+                                            (base::testProcess() && u.host == "127.0.0.1"));
+            if (!sound || s.joinToken.empty() || s.attendee.empty()) {
+                LOG_WARN("slack", "rooms.join: an answer this version can't read");
+                return done({}, i18n::tr("Couldn't join the huddle."));
+            }
+            done(std::move(s), {});
+        });
+}
+
+void SlackBackend::leaveHuddle(ConvRef conv, const HuddleSeat &seat) {
+    if (conv >= _store.conversationCount() || seat.callId.empty())
+        return;
+    api("rooms.leave",
+        net::formEncode(
+            {{"channel_id", convId(conv)}, {"call_id", seat.callId}, {"attendee_id", seat.attendee}}
+        ),
+        [](const json::Document &, const std::string &err) {
+            if (!err.empty() && err != "cancelled")
+                LOG_WARN("slack", "rooms.leave: %s", err.c_str());
+        });
 }
 
 void SlackBackend::addMembers(ConvRef conv, std::vector<model::UserRef> users, Done done) {

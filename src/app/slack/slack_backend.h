@@ -188,10 +188,13 @@ public:
     void cancelScheduled(const std::string &id, Done done) override;
     void loadMembers(model::ConvRef conv, MembersDone done) override;
     void addMembers(model::ConvRef conv, std::vector<model::UserRef> users, Done done) override;
-    void searchMessages(SearchQuery q, prim::Fn<void(SearchPage)> done) override;
-    void searchFiles(SearchQuery q, prim::Fn<void(FilesPage)> done) override;
-    void markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
-    void markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
+    void
+    joinHuddle(model::ConvRef conv, prim::Fn<void(HuddleSeat, std::string error)> done) override;
+    void      leaveHuddle(model::ConvRef conv, const HuddleSeat &seat) override;
+    void      searchMessages(SearchQuery q, prim::Fn<void(SearchPage)> done) override;
+    void      searchFiles(SearchQuery q, prim::Fn<void(FilesPage)> done) override;
+    void      markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
+    void      markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     model::Ts threadReadAt(model::ConvRef conv, model::Ts root) const override;
     bool      canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void      markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;

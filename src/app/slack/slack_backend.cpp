@@ -4376,6 +4376,7 @@ void SlackBackend::deleteRead(Read *r) {
 model::Backend::Capabilities SlackBackend::capabilities() const {
     Capabilities c;
     c.huddles          = true;
+    c.huddleCalls      = _creds.sessionAuth(); // rooms.join: internal, xoxc only
     c.replyBroadcast   = true;
     c.scheduledSend    = true;                 // chat.scheduleMessage
     c.memberList       = true;                 // conversations.members

@@ -26,7 +26,10 @@ if(UNIX AND NOT MSGA_PORT)
     # plat audio through fake helper programs (Linux) / the OS player
     # without playing anything (macOS). Never the speakers or the mic. A
     # port build has the port's audio, not these backends.
-    target_sources(msga_app_tests PRIVATE test_audio.cpp)
+    target_sources(msga_app_tests PRIVATE test_audio.cpp test_huddle.cpp)
+    target_compile_definitions(msga_app_tests PRIVATE
+        FAKE_CHIME_SCRIPT="${MSGA_ROOT}/tests/support/fake_chime.py")
+    msga_add_test(core_huddle COMMAND msga_app_tests test_huddle LABELS core)
     msga_add_test(audio_tests COMMAND msga_app_tests test_audio LABELS core)
 endif()
 if(UNIX)

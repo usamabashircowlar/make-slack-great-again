@@ -1,0 +1,40 @@
+// The media process of a call (src/huddle/main.cpp): msga-huddle, started
+// with a socket as its stdin and stdout, one line per message. UI thread
+// only; callbacks come later through App::post, none after the destructor.
+#pragma once
+
+#include "prim/fn.h"
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace plat {
+class App;
+}
+
+namespace huddle {
+
+class Engine {
+public:
+    explicit Engine(plat::App &app);
+    ~Engine(); // ends the process
+    Engine(const Engine &)            = delete;
+    Engine &operator=(const Engine &) = delete;
+
+    // The helper: $MSGA_HUDDLE_HELPER, else beside our own executable; "" =
+    // not installed (huddles open in the browser then).
+    static std::string find();
+
+    bool start(const std::string &exe);
+    void send(std::string_view line);
+
+    prim::Fn<void(std::string line)> onLine;
+    prim::Fn<void()>                 onExit; // it ended without being asked to
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> _impl;
+};
+
+} // namespace huddle

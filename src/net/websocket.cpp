@@ -121,6 +121,15 @@ void WebSocket::sendText(std::string_view text) {
         d.conn->send(text, true);
 }
 
+void WebSocket::sendBinary(std::string_view data) {
+    Impl &d = *_impl;
+    if (!d.open)
+        return;
+    base::Lock lock(d.mutex);
+    if (d.conn)
+        d.conn->send(data, false);
+}
+
 bool WebSocket::ping(std::string_view payload) {
     Impl &d = *_impl;
     if (!d.open)

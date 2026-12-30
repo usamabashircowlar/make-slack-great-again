@@ -116,7 +116,7 @@ private:
     std::shared_ptr<Impl> _impl;
 };
 
-// A WebSocket client (RFC 6455): text messages, pings answered for you.
+// A WebSocket client (RFC 6455): text and binary messages, pings answered for you.
 // ws:// and wss:// (wss needs TLS: everywhere except where the platform
 // layer says "unsupported").
 class WebSocket {
@@ -132,6 +132,7 @@ public:
     bool isOpen() const;
     // Queued in order; ignored unless open.
     void sendText(std::string_view text);
+    void sendBinary(std::string_view data);
     // A keepalive ping (control frame, ≤ 125 bytes of payload), queued with
     // the messages; its pong is not reported. False when not open or the OS
     // stack has no call for it: WinHTTP, which instead sends a keepalive
