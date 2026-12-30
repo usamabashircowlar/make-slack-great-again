@@ -730,7 +730,10 @@ bool toHuddleRoom(const json::Value &room, model::Store &store, HuddleRoom &out)
     if (!room.isObject() || room["call_family"].str() != "huddle")
         return false;
     out        = {};
-    out.active = !roomEnded(room);
+    // Slack's client opens a room ahead of its owner's click ("prewarmed"),
+    // with nobody in it: no huddle yet, or none any more.
+    out.active = !roomEnded(room) && !(room["is_prewarmed"].boolean() &&
+                                       room["participants"][0].str().empty());
     out.link   = owned(room["huddle_link"]);
     for (const Value u : room["participants"])
         if (!u.str().empty())

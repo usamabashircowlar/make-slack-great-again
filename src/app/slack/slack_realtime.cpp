@@ -172,6 +172,22 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
                 this->b.rereadMutes(); // muted or unmuted on another client
         };
         rtm->onAppStatus = [this](const json::Value &frame) { onAppStatus(frame); };
+        rtm->onRoom      = [this](const json::Value &frame) {
+            const json::Value   room = frame["room"];
+            mapjson::HuddleRoom h;
+            if (!mapjson::toHuddleRoom(room, s, h))
+                return;
+            // Whoever is in it is in the frame: empty, nobody is.
+            h.active = h.active && !room["participants"][0].str().empty();
+            for (const json::Value id : room["channels"])
+                if (const ConvRef c = s.findConversation(id.str()); c != kNoConv) {
+                    if (h.active)
+                        for (const UserRef u : h.participants)
+                            if (s.user(u).placeholder)
+                                this->b.resolveUser(u); // the notification names them
+                    this->b.setHuddle(c, h.active, h.link, h.participants);
+                }
+        };
         // A message event brings that conversation's poll forward; the
         // frame itself is not applied (polling delivers, as before).
         rtm->onMessage   = [this](std::string_view channel) {

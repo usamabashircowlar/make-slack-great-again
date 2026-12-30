@@ -93,6 +93,10 @@ public:
     // An ai_assistant_status frame, whole: an app at work on a thread (what
     // its assistant.threads.setStatus looks like to a client).
     prim::Fn<void(const json::Value &frame)>         onAppStatus;
+    // A huddle's room as it is now: {"type":"sh_room_join"|"…_leave"|"…_update",
+    // "room":{…,"channels":["D…"],"participants":["U…"]},"user"}. The only
+    // word of a huddle in a chat that isn't open: it is no unread message.
+    prim::Fn<void(const json::Value &frame)> onRoom;
     // A message event arrived on this channel id: not applied here — the
     // backend polls the conversation at once instead of waiting for the
     // next tick (delivery stays with the polling).

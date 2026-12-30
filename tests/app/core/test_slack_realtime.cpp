@@ -1093,6 +1093,43 @@ TEST("slack realtime: an app's status on a thread shows until it clears it") {
     CHECK(pumpUntil([&] { return e.store.typing(0).empty(); }));
 }
 
+TEST("slack realtime: a huddle in a chat that isn't open is heard of at once") {
+    if (!haveServer())
+        return;
+    Env e(true, false);
+    REQUIRE(e.connect());
+    e.be->setPresenceMode(Mode::WhileRunning);
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Active; }));
+    const std::string channel = e.store.conversation(0).id;
+    const auto        room    = [&](const char *in, const char *ended) { // as Slack sends it
+        return R"("room":{"id":"R1","created_by":"UMIRA","date_start":1798600000,"date_end":0,)"
+               R"("participants":[)" + std::string(in) + R"(],"channels":[")" + channel +
+               R"("],"has_ended":)" + ended + R"(,"is_prewarmed":true,"call_family":"huddle",)" +
+               R"("huddle_link":"https://app.slack.com/huddle/T1/C1"})";
+    };
+    const auto event = [&](const char *type, const char *in, const char *ended = "false") {
+        sendRtm(
+            R"({"type":")" + std::string(type) + R"(","user":"UMIRA",)" + room(in, ended) + "}"
+        );
+    };
+    const auto live = [&]() -> const model::Conversation & { return e.store.conversation(0); };
+    // Slack's client opens a room before anybody is in it: not a call yet.
+    event("sh_room_update", "");
+    pumpFor(150);
+    CHECK(!live().huddleActive);
+    event("sh_room_join", R"("UMIRA")");
+    REQUIRE(pumpUntil([&] { return live().huddleActive; }));
+    REQUIRE(live().huddleParticipants.size() == 1);
+    CHECK(live().huddleParticipants[0] == e.store.findUser("UMIRA"));
+    CHECK_STR(live().huddleLink, "https://app.slack.com/huddle/T1/C1");
+    event("sh_room_leave", "");
+    CHECK(pumpUntil([&] { return !live().huddleActive; }));
+    event("sh_room_join", R"("UMIRA")");
+    REQUIRE(pumpUntil([&] { return live().huddleActive; }));
+    event("sh_room_update", R"("UMIRA")", "true");
+    CHECK(pumpUntil([&] { return !live().huddleActive; }));
+}
+
 TEST("slack realtime: rtm.connect refusing the token makes the link unavailable") {
     if (!haveServer())
         return;
