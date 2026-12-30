@@ -37,6 +37,16 @@ struct Person {
     bool        muted = false, talking = false;
 };
 
+// A picture in the huddle: someone's camera, or a screen they share.
+struct Video {
+    int         slot   = 0; // 0 = mine
+    uint32_t    stream = 0;
+    std::string user, attendee; // without "#content"
+    bool        screen = false;
+    int         width = 0, height = 0; // as sent; 0 = not told
+    bool        operator==(const Video &) const = default;
+};
+
 struct Device {
     int         number = -1; // msga-huddle's
     std::string name;
@@ -77,7 +87,22 @@ public:
     int64_t     liveSinceMs() const { return _liveSince; } // monotonic; 0 = never yet
     const Seat &seat() const { return _seat; }
 
-    prim::Fn<void()> onChanged;
+    // My camera: number as in cameras(), -1 = the first.
+    void                       setCamera(bool on, int number = -1);
+    bool                       cameraOn() const { return _camera; }
+    int                        cameraNumber() const { return _cameraNumber; }
+    const std::string         &cameraError() const { return _cameraError; } // why it went off
+    const std::vector<Device> &cameras() const { return _cameras; }
+    // The others' pictures: which there are (known even while nobody
+    // watches), and whether they are fetched at all.
+    const std::vector<Video>  &videos() const { return _videos; }
+    void                       setWatching(bool on);
+    // The most a slot's picture will be shown at, in pixels.
+    void                       setSize(int slot, int w, int h);
+
+    prim::Fn<void()>                                               onChanged;
+    // A new picture of w x h pixels, rows packed; only valid during the call.
+    prim::Fn<void(int slot, const uint32_t *pixels, int w, int h)> onPicture;
 
 private:
     void changed();
@@ -92,24 +117,33 @@ private:
     void startMedia(const chime::Turn &turn);
     void tick();
     void stop(plat::TimerId &t);
+    void onIndex(const std::vector<chime::VideoSource> &sources);
+    void watch();
     void send(std::string frame);
 
-    plat::App                      &_app;
-    Timing                          _t;
-    Seat                            _seat;
-    std::string                     _helper, _error;
-    State                           _state = State::Joining;
-    std::unique_ptr<net::WebSocket> _ws;
-    std::unique_ptr<Engine>         _engine;
-    chime::Turn                     _turn;
-    std::vector<Person>             _people;
-    std::vector<Device>             _mics, _speakers, _newMics, _newSpeakers;
-    int                             _mic = -1, _speaker = -1;
-    bool                            _muted = false, _talking = false, _stale = false;
-    int64_t                         _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
-    uint32_t                        _pings     = 0;
-    int                             _tries     = 0;
-    plat::TimerId                   _tickTimer = 0, _retryTimer = 0, _leaveTimer = 0;
+    plat::App                                   &_app;
+    Timing                                       _t;
+    Seat                                         _seat;
+    std::string                                  _helper, _error;
+    State                                        _state = State::Joining;
+    std::unique_ptr<net::WebSocket>              _ws;
+    std::unique_ptr<Engine>                      _engine;
+    chime::Turn                                  _turn;
+    std::vector<Person>                          _people;
+    std::vector<Device>                          _mics, _speakers, _newMics, _newSpeakers;
+    std::vector<Device>                          _cameras, _newCameras;
+    std::vector<Video>                           _videos;
+    std::string                                  _cameraError, _watched;
+    chime::Camera                                _allocated;
+    std::unordered_map<int, std::pair<int, int>> _sizes;
+    bool                                         _camera = false, _watching = false;
+    int                                          _cameraNumber = -1;
+    int                                          _mic = -1, _speaker = -1;
+    bool                                         _muted = false, _talking = false, _stale = false;
+    int64_t       _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
+    uint32_t      _pings     = 0;
+    int           _tries     = 0;
+    plat::TimerId _tickTimer = 0, _retryTimer = 0, _leaveTimer = 0;
 };
 
 // "TEAM-HUDDLE-USER" (how Slack names an attendee) → USER.

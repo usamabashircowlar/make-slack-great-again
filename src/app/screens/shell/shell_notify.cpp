@@ -128,10 +128,12 @@ uint64_t Shell::post(const plat::Notification &n) {
 }
 
 void Shell::postNotification(plat::Notification n, std::vector<std::string> pics, Notified where) {
+    // A huddle that rings has its sound (shell_huddle.cpp).
+    const bool sound = _settings.notifySound && !where.ringing;
     // Pop-ups off: the sound alone, nothing shown, nothing to click or
     // take back later.
     if (!_settings.notifyPopups) {
-        if (_settings.notifySound)
+        if (sound)
             sounds::play(_ctx.app.platform(), _settings.soundId);
         return;
     }
@@ -142,13 +144,13 @@ void Shell::postNotification(plat::Notification n, std::vector<std::string> pics
     where.postedAt = base::nowSecs();
     notificationImage(
         std::move(pics),
-        [this, n = std::move(n), where = std::move(where)](plat::Image img) mutable {
+        [this, sound, n = std::move(n), where = std::move(where)](plat::Image img) mutable {
             n.image = std::move(img);
             if (const uint64_t id = post(n)) {
                 _notified[id] = std::move(where);
                 saveNotifiedSoon();
             }
-            if (_settings.notifySound)
+            if (sound)
                 sounds::play(_ctx.app.platform(), _settings.soundId);
         }
     );
@@ -428,7 +430,9 @@ void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv
     n.title          = teamTitle(st, key, std::move(n.title));
     n.actions        = {{"join", tr("Join")}};
     std::string join = c.huddleLink.empty() ? huddleJoinUrl(st, conv) : c.huddleLink;
-    postNotification(std::move(n), {std::move(pic)}, {key, c.id, 0, 0, std::move(join)});
+    Notified    to{key, c.id, 0, 0, std::move(join)};
+    to.ringing = c.isDirect() && !huddleCall();
+    postNotification(std::move(n), {std::move(pic)}, std::move(to));
 }
 
 // Only the master switch gates it; the click opens

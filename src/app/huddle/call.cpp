@@ -1,11 +1,13 @@
 #include "app/huddle/call.h"
 
+#include "app/huddle/frames.h"
 #include "base/crypto.h"
 #include "base/log.h"
 #include "base/str.h"
 #include "base/time.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <utility>
 
@@ -104,6 +106,8 @@ void Call::end(std::string error) {
     }
     retire(_app, _ws);
     _people.clear();
+    _videos.clear();
+    _camera  = false;
     _talking = false;
     _error   = std::move(error);
     setState(State::Ended);
@@ -118,6 +122,8 @@ void Call::drop() {
     retire(_app, _ws);
     _turn    = {};
     _talking = false;
+    _watched.clear();
+    _allocated = {};
 }
 
 void Call::attempt() {
@@ -197,7 +203,114 @@ void Call::startMedia(const chime::Turn &turn) {
     _engine->send("pass " + turn.password);
     for (const std::string &u : turn.uris)
         _engine->send("uri " + u);
+    for (const auto &[slot, wh] : _sizes)
+        _engine->send(
+            str::concat(
+                {"size ",
+                 std::to_string(slot),
+                 " ",
+                 std::to_string(wh.first),
+                 " ",
+                 std::to_string(wh.second)}
+            )
+        );
+    if (_camera)
+        _engine->send("camera " + std::to_string(_cameraNumber));
+    watch();
     _engine->send("go");
+}
+
+// One stream per camera or screen: the largest that isn't more than is ever
+// shown. A slot stays with its attendee while they send.
+void Call::onIndex(const std::vector<chime::VideoSource> &sources) {
+    constexpr std::string_view              kContent = "#content";
+    std::vector<Video>                      now;
+    std::vector<const chime::VideoSource *> best;
+    for (const chime::VideoSource &s : sources) {
+        if (s.attendee == _seat.attendee)
+            continue; // my own camera
+        const auto rank = [](const chime::VideoSource &v) {
+            const bool fits = v.width <= frames::kMaxW && v.height <= frames::kMaxH;
+            return std::pair(
+                fits, fits ? int64_t(v.width) * v.height * 100 + v.kbps : -int64_t(v.width)
+            );
+        };
+        const auto it = std::find_if(best.begin(), best.end(), [&](const auto *b) {
+            return b->attendee == s.attendee;
+        });
+        if (it == best.end())
+            best.push_back(&s);
+        else if (rank(s) > rank(**it))
+            *it = &s;
+    }
+    for (const chime::VideoSource *s : best) {
+        Video v;
+        v.screen   = s->attendee.ends_with(kContent);
+        v.attendee = s->attendee.substr(0, s->attendee.size() - (v.screen ? kContent.size() : 0));
+        v.user     = attendeeUser(s->externalUser);
+        v.stream   = s->stream;
+        v.width    = s->width;
+        v.height   = s->height;
+        for (const Video &old : _videos)
+            if (old.attendee == v.attendee && old.screen == v.screen)
+                v.slot = old.slot;
+        now.push_back(std::move(v));
+    }
+    std::erase_if(now, [&](Video &v) {
+        for (int slot = 1; !v.slot && slot < frames::kSlots; ++slot)
+            if (std::none_of(now.begin(), now.end(), [&](const Video &o) {
+                    return o.slot == slot;
+                }))
+                v.slot = slot;
+        return !v.slot; // more than there is room for
+    });
+    if (now == _videos)
+        return;
+    _videos = std::move(now);
+    watch();
+    changed();
+}
+
+void Call::watch() {
+    std::string list;
+    if (_watching)
+        for (const Video &v : _videos)
+            list += str::concat(
+                {list.empty() ? "" : ",", std::to_string(v.slot), ":", std::to_string(v.stream)}
+            );
+    if (!_engine || list == _watched)
+        return;
+    _watched = list;
+    _engine->send("watch " + list);
+}
+
+void Call::setWatching(bool on) {
+    _watching = on;
+    watch();
+}
+
+void Call::setSize(int slot, int w, int h) {
+    auto &have = _sizes[slot];
+    if (have == std::pair(w, h) || w <= 0 || h <= 0)
+        return;
+    have = {w, h};
+    if (_engine)
+        _engine->send(
+            str::concat(
+                {"size ", std::to_string(slot), " ", std::to_string(w), " ", std::to_string(h)}
+            )
+        );
+}
+
+void Call::setCamera(bool on, int number) {
+    if (_state == State::Ended || (on == _camera && (!on || number == _cameraNumber)))
+        return;
+    _camera       = on;
+    _cameraNumber = number;
+    _cameraError.clear();
+    if (_engine)
+        _engine->send(on ? "camera " + std::to_string(number) : "camera off");
+    changed();
 }
 
 void Call::onFrame(std::string_view message) {
@@ -220,8 +333,15 @@ void Call::onFrame(std::string_view message) {
     case chime::Type::Index: // the first one says the meeting is ready
         if (!_engine && !_turn.uris.empty())
             startMedia(_turn);
+        if (_state != State::Ended)
+            onIndex(f.videos);
         break;
     case chime::Type::SubscribeAck:
+        for (const chime::Allocation &a : f.allocations)
+            if (a.label == chime::kCameraLabel) {
+                _allocated.stream = a.stream;
+                _allocated.group  = a.group;
+            }
         if (_engine && !f.sdpAnswer.empty())
             _engine->send("answer " + crypto::base64(f.sdpAnswer));
         break;
@@ -295,14 +415,37 @@ void Call::onLine(const std::string &line) {
     const size_t           space = line.find(' ');
     const std::string_view word  = std::string_view(line).substr(0, space);
     const std::string      arg   = space == std::string::npos ? "" : line.substr(space + 1);
-    if (word == "offer") {
+    if (word == "offer") { // B64 SENDING IDS
+        const auto  parts = str::split(arg, ' ');
         std::string sdp;
-        if (!crypto::base64Decode(arg, &sdp))
+        if (parts.size() < 3 || !crypto::base64Decode(parts[0], &sdp))
             return retry("a broken offer");
         // How Chime knows a client that speaks Unified Plan.
         if (const size_t at = sdp.find("o=-"); at != std::string::npos)
             sdp.replace(at, 3, "o=mozilla-native");
-        send(chime::subscribe(nowMs(), sdp, _seat.audioHost, _seat.attendee, _muted));
+        std::vector<uint32_t> receive;
+        if (parts[2] != "-")
+            for (const auto id : str::split(parts[2], ','))
+                receive.push_back(uint32_t(std::strtoul(std::string(id).c_str(), nullptr, 10)));
+        chime::Camera camera = _allocated;
+        camera.kbps          = parts[1] == "1" ? frames::kCameraKbps : 0;
+        send(
+            chime::subscribe(nowMs(), sdp, _seat.audioHost, _seat.attendee, _muted, receive, camera)
+        );
+    } else if (word == "frame") {
+        int slot = -1, w = 0, h = 0;
+        if (std::sscanf(arg.c_str(), "%d %d %d", &slot, &w, &h) != 3 || w <= 0 || h <= 0 ||
+            w > frames::kMaxW || h > frames::kMaxH)
+            return;
+        if (const uint32_t *p = _engine ? _engine->picture(slot) : nullptr; p && onPicture)
+            onPicture(slot, p, w, h);
+        if (_engine)
+            _engine->send("got " + std::to_string(slot));
+    } else if (word == "camera-off") {
+        LOG_WARN("huddle", "camera: %s", arg.c_str());
+        _camera      = false;
+        _cameraError = arg;
+        changed();
     } else if (word == "state") {
         if (arg == "connected") {
             _tries = 0;
@@ -318,14 +461,17 @@ void Call::onLine(const std::string &line) {
             _talking = talking;
             changed();
         }
-    } else if (word == "mic" || word == "speaker") {
+    } else if (word == "mic" || word == "speaker" || word == "camera") {
         const size_t at = arg.find(' ');
         if (at != std::string::npos)
-            (word == "mic" ? _newMics : _newSpeakers)
+            (word == "mic"       ? _newMics
+             : word == "speaker" ? _newSpeakers
+                                 : _newCameras)
                 .push_back({std::atoi(arg.c_str()), arg.substr(at + 1)});
     } else if (word == "devices-end") {
         _mics     = std::exchange(_newMics, {});
         _speakers = std::exchange(_newSpeakers, {});
+        _cameras  = std::exchange(_newCameras, {});
         changed();
     } else if (word == "error") {
         LOG_WARN("huddle", "engine: %s", arg.c_str());

@@ -5,6 +5,7 @@
 // can't, a huddle opens in the browser as before.
 #include "screens/shell/shell_huddle.h"
 
+#include "app/media/sounds.h"
 #include "base/i18n.h"
 #include "base/str.h"
 #include "base/time.h"
@@ -25,7 +26,8 @@ namespace shell {
 
 namespace {
 
-constexpr int kNoticeMs = 8000;
+// A huddle in a DM rings like a call, for half a minute.
+constexpr int kRingMs = 3000, kRings = 10;
 
 std::string clockText(int64_t ms) {
     const int64_t s = std::max<int64_t>(0, ms / 1000);
@@ -62,7 +64,12 @@ void Shell::buildHuddles() {
         if (_huddles->call)
             _huddles->call->setMuted(!_huddles->call->muted());
     };
-    _huddlePanel->onLeave   = [this] { leaveHuddle(); };
+    _huddlePanel->onLeave  = [this] { leaveHuddle(); };
+    _huddlePanel->onCamera = [this] {
+        if (_huddles->call)
+            setHuddleCamera(!_huddles->call->cameraOn());
+    };
+    _huddlePanel->onWindow  = [this] { openHuddleWindow(true); };
     _huddlePanel->onDevices = [this](ui::RectF at) { showHuddleDevices(at); };
     _huddlePanel->onTitle   = [this] {
         const Huddles::Where w = _huddles->call ? _huddles->at : _huddles->invite;
@@ -96,13 +103,26 @@ void Shell::destroyHuddles() {
     _ctx.startHuddle = nullptr;
     leaveHuddle();
     _ctx.app.cancelTimer(_huddles->clock);
-    _ctx.app.cancelTimer(_huddles->noticeTimer);
+    ringHuddle(false);
+    closeHuddleWindow();
     _huddles.reset();
 }
 
 bool Shell::huddlesHere(const std::string &key) {
     model::Store *st = storeFor(key);
     return st && backendFor(*st).capabilities().huddleCalls && !huddle::Engine::find().empty();
+}
+
+HuddleStage *Shell::huddleStage() const {
+    return _huddles->stage;
+}
+
+ui::Window *Shell::huddleWindow() const {
+    return _huddles->window.get();
+}
+
+int Shell::huddleRings() const {
+    return _huddles->rings;
 }
 
 const huddle::Call *Shell::huddleCall() const {
@@ -124,6 +144,9 @@ void Shell::startHuddle(const std::string &key, const std::string &convId) {
     if (h.call && h.at == where)
         return;
     leaveHuddle(); // one at a time
+    ringHuddle(false);
+    h.opened = false;
+    h.cameraError.clear();
     h.at     = where;
     h.notice = {};
     if (h.invite == where)
@@ -131,7 +154,11 @@ void Shell::startHuddle(const std::string &key, const std::string &convId) {
     h.call            = std::make_unique<huddle::Call>(_ctx.app.platform());
     // Never from inside the Call: it may be done for.
     h.call->onChanged = [this] { huddleSoon(); };
-    h.clock           = _ctx.app.addTimer(1000, true, [this] { refreshHuddle(); });
+    h.call->onPicture = [this](int slot, const uint32_t *px, int w, int ht) {
+        if (_huddles->stage)
+            _huddles->stage->picture(slot, px, w, ht);
+    };
+    h.clock = _ctx.app.addTimer(1000, true, [this] { refreshHuddle(); });
     backendFor(*r).joinHuddle(
         c,
         [this, alive = std::weak_ptr<int>(h.alive), call = h.call.get(), key, convId](
@@ -164,7 +191,9 @@ void Shell::leaveHuddle() {
     Huddles &h = *_huddles;
     if (!h.call)
         return;
+    closeHuddleWindow();
     h.call->onChanged = nullptr;
+    h.call->onPicture = nullptr;
     h.call->leave();
     if (model::Store *r = storeFor(h.at.key)) {
         const ConvRef c = r->findConversation(h.at.conv);
@@ -198,8 +227,10 @@ void Shell::huddleSoon() {
 }
 
 void Shell::refreshHuddle() {
-    using State             = huddle::Call::State;
-    using Look              = HuddlePanel::Look;
+    using State = huddle::Call::State;
+    using Look  = HuddlePanel::Look;
+    if (_huddles->invite.conv.empty() || _huddles->call)
+        ringHuddle(false);
     Huddles             &h  = *_huddles;
     const Huddles::Where at = h.call ? h.at : h.invite;
     const model::Store  *st = at.conv.empty() ? nullptr : storeFor(at.key);
@@ -219,6 +250,7 @@ void Shell::refreshHuddle() {
     const huddle::Call &call = *h.call;
     look.kind                = Look::Kind::Call;
     look.muted               = call.muted();
+    look.camera              = call.cameraOn();
     switch (call.state()) {
     case State::Joining:
     case State::Connecting:
@@ -250,19 +282,155 @@ void Shell::refreshHuddle() {
     };
     for (const bool mine : {true, false})
         for (const huddle::Person &p : call.people())
-            if ((p.attendee == call.seat().attendee) == mine)
+            if (!p.attendee.ends_with("#content") && // a shared screen
+                (p.attendee == call.seat().attendee) == mine)
                 add(p, mine);
-    if (call.state() == State::Live && call.people().size() == 1)
+    if (call.state() == State::Live && look.people.size() == 1)
         look.status = str::concat({look.status, " · ", tr("Waiting for others to join")});
     _huddlePanel->show(std::move(look));
+    // Somebody shows something: the window comes up by itself, once.
+    if (!call.videos().empty() && !h.opened)
+        openHuddleWindow(false);
+    refreshHuddleWindow();
+    if (h.cameraError != call.cameraError()) {
+        h.cameraError = call.cameraError();
+        if (!h.cameraError.empty())
+            showError(tr("The camera couldn't be used. Another program may have it open."));
+    }
+}
+
+void Shell::setHuddleCamera(bool on, int number) {
+    if (!_huddles->call)
+        return;
+    _huddles->call->setCamera(on, number);
+    if (on)
+        openHuddleWindow(true); // to see oneself
+}
+
+void Shell::openHuddleWindow(bool front) {
+    Huddles &h = *_huddles;
+    if (!h.call)
+        return;
+    h.opened = true;
+    if (h.window) {
+        if (front)
+            h.window->native().activate();
+        return;
+    }
+    plat::WindowDesc d;
+    d.title            = str::concat({tr("Huddle"), " · ", _huddlePanel->look().title});
+    d.size             = {900, 600};
+    d.minSize          = {420, 320};
+    h.window           = std::make_unique<ui::Window>(d);
+    ui::Window &w      = *h.window;
+    w.onCloseRequested = [this] {
+        // Not from inside its own event. The call goes on.
+        _ctx.app.platform().post([this, alive = std::weak_ptr<int>(_huddles->alive)] {
+            if (!alive.expired())
+                closeHuddleWindow();
+        });
+    };
+    w.root().style().row();
+    h.stage = w.root().add<HuddleStage>(_avatars);
+    h.stage->style().flex(1);
+    h.stage->onMute   = _huddlePanel->onMute;
+    h.stage->onCamera = [this] {
+        if (_huddles->call)
+            setHuddleCamera(!_huddles->call->cameraOn());
+    };
+    h.stage->onLeave = [this] {
+        _ctx.app.platform().post([this, alive = std::weak_ptr<int>(_huddles->alive)] {
+            if (!alive.expired())
+                leaveHuddle();
+        });
+    };
+    h.stage->onSize = [this](int slot, int pw, int ph) {
+        if (_huddles->call)
+            _huddles->call->setSize(slot, pw, ph);
+    };
+    w.native().setDarkChrome(true);
+    h.call->setWatching(true);
+    refreshHuddleWindow();
+}
+
+void Shell::closeHuddleWindow() {
+    Huddles &h = *_huddles;
+    h.stage    = nullptr;
+    h.window.reset();
+    if (h.call)
+        h.call->setWatching(false); // nobody looks: nothing is fetched
+}
+
+void Shell::refreshHuddleWindow() {
+    Huddles &h = *_huddles;
+    if (!h.stage || !h.call)
+        return;
+    const huddle::Call &call = *h.call;
+    const model::Store *st   = storeFor(h.at.key);
+    HuddleStage::Look   look;
+    look.muted        = call.muted();
+    look.camera       = call.cameraOn();
+    look.status       = _huddlePanel->look().status;
+    const auto person = [&](const std::string &user) {
+        HuddleStage::Person  p;
+        const model::UserRef u = st ? st->findUser(user) : model::kNoUser;
+        p.name = u == model::kNoUser ? tr("Someone") : std::string(st->user(u).label());
+        if (u != model::kNoUser)
+            p.avatar = st->user(u).avatar;
+        return p;
+    };
+    for (const huddle::Video &v : call.videos())
+        if (v.screen) {
+            HuddleStage::Person p = person(v.user);
+            p.slot                = v.slot;
+            p.screen              = true;
+            look.people.push_back(std::move(p));
+        }
+    for (const bool mine : {false, true}) // the others first, me last
+        for (const huddle::Person &who : call.people()) {
+            if ((who.attendee == call.seat().attendee) != mine ||
+                who.attendee.ends_with("#content"))
+                continue;
+            HuddleStage::Person p = person(who.user);
+            p.muted               = mine ? call.muted() : who.muted;
+            p.talking             = mine ? call.talking() : who.talking;
+            if (mine && call.cameraOn())
+                p.slot = 0;
+            for (const huddle::Video &v : call.videos())
+                if (!mine && !v.screen && v.attendee == who.attendee)
+                    p.slot = v.slot;
+            look.people.push_back(std::move(p));
+        }
+    h.stage->show(std::move(look));
+}
+
+void Shell::ringHuddle(bool on) {
+    Huddles &h = *_huddles;
+    _ctx.app.cancelTimer(h.ringTimer);
+    h.ringTimer = 0;
+    if (!on)
+        return;
+    h.rings         = 0;
+    const auto ring = [this] {
+        ++_huddles->rings;
+        sounds::play(_ctx.app.platform(), sounds::kRingId);
+    };
+    ring();
+    h.ringTimer = _ctx.app.addTimer(kRingMs, true, [this, ring] {
+        if (_huddles->rings >= kRings)
+            return ringHuddle(false);
+        ring();
+    });
 }
 
 // A huddle began or ended somewhere (huddleChanged's gates passed).
 void Shell::huddleInvite(const std::string &key, const model::Conversation &c) {
     const Huddles::Where w{key, c.id};
-    if (c.huddleActive && c.isDirect() && !(_huddles->call && _huddles->at == w))
+    if (c.huddleActive && c.isDirect() && !(_huddles->call && _huddles->at == w)) {
         _huddles->invite = w;
-    else if (!c.huddleActive && _huddles->invite == w)
+        if (_settings.notifySound && !_huddles->call)
+            ringHuddle(true);
+    } else if (!c.huddleActive && _huddles->invite == w)
         _huddles->invite = {};
     else
         return;
@@ -284,7 +452,7 @@ void Shell::showHuddleDevices(ui::RectF at) {
     const huddle::Call *call = huddleCall();
     if (!call)
         return;
-    constexpr int             kSpeaker = 1000;
+    constexpr int             kSpeaker = 1000, kCamera = 2000;
     std::vector<ui::MenuItem> items;
     const auto                list =
         [&](std::string head, const std::vector<huddle::Device> &all, int now, int base) {
@@ -305,6 +473,17 @@ void Shell::showHuddleDevices(ui::RectF at) {
     list(tr("Microphone"), call->mics(), call->mic(), 1);
     items.push_back(ui::MenuItem::separatorItem());
     list(tr("Speakers"), call->speakers(), call->speaker(), kSpeaker);
+    if (!call->cameras().empty()) {
+        items.push_back(ui::MenuItem::separatorItem());
+        items.push_back(ui::MenuItem::headerItem(tr("Camera")));
+        for (const huddle::Device &dev : call->cameras()) {
+            ui::MenuItem i;
+            i.id      = kCamera + dev.number;
+            i.label   = dev.name;
+            i.checked = call->cameraOn() && call->cameraNumber() == dev.number;
+            items.push_back(std::move(i));
+        }
+    }
     ui::Menu::show(
         _win,
         at,
@@ -312,7 +491,9 @@ void Shell::showHuddleDevices(ui::RectF at) {
         [this](int id) {
             if (!_huddles->call)
                 return;
-            if (id >= kSpeaker)
+            if (id >= kCamera)
+                setHuddleCamera(true, id - kCamera);
+            else if (id >= kSpeaker)
                 _huddles->call->useSpeaker(id - kSpeaker - 1);
             else
                 _huddles->call->useMic(id - 2);

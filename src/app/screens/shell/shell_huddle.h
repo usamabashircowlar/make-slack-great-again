@@ -4,6 +4,7 @@
 
 #include "app/huddle/call.h"
 #include "app/model/backend.h"
+#include "screens/shell/huddle_stage.h"
 #include "screens/shell/shell.h"
 
 #include <memory>
@@ -22,6 +23,14 @@ struct Shell::Huddles {
     std::string                   notice; // why the last one ended, for a while
     Where                         invite; // conv "" = none
     plat::TimerId                 clock = 0, noticeTimer = 0;
+    plat::TimerId                 ringTimer = 0;
+    int                           rings     = 0;
+    // The huddle's own window, once there is something to see; closed by the
+    // user it stays closed until asked for.
+    std::unique_ptr<ui::Window>   window;
+    HuddleStage                  *stage  = nullptr;
+    bool                          opened = false;
+    std::string                   cameraError;
     bool                          refreshing = false;
     std::shared_ptr<int>          alive      = std::make_shared<int>(0);
 };

@@ -11,22 +11,39 @@
 //        mute 0|1      silence goes on being sent: the server drops who stops
 //        mic N | speaker N    a device by its number below; -1 = the system's
 //        devices       lists them again
+//        camera N | camera off    sends that camera's picture (-1 = the first)
+//        watch SLOT:STREAM,…      the video streams to receive, each into its
+//                                 slot (1..11); every change is a new "offer"
+//        size SLOT W H            the largest picture that slot can show
+//        got SLOT                 its last picture was read: send the next
 //        quit          (or the end of stdin)
 //   out  mic N NAME | speaker N NAME | devices-end
-//        offer B64
+//        camera N NAME (before devices-end)
+//        offer B64 SENDING IDS    IDS: the stream of every video section in
+//                                 order, 0 for one that receives nothing
+//        frame SLOT W H           a picture is in the slot's shared memory
+//        camera-off TEXT          the camera could not be used
 //        state new|connecting|connected|disconnected|failed|closed
 //        level N       my microphone, 0..100, while it changes
 //        error TEXT    the call can't go on
 //        warn TEXT
+//
+// Pictures go through memory msga made and passed as file descriptor 3:
+// app/huddle/frames.h. Slot 0 is my own camera, as in a mirror.
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <sys/mman.h>
 #include <unistd.h>
+#include <utility>
+#include <vector>
 
 #include "api/audio/audio_device.h"
 #include "api/audio/builtin_audio_processing_builder.h"
@@ -41,12 +58,21 @@
 #include "api/media_stream_interface.h"
 #include "api/peer_connection_interface.h"
 #include "api/units/time_delta.h"
+#include "api/video/adapted_video_track_source.h"
+#include "api/video/i420_buffer.h"
+#include "api/video/video_frame.h"
 #include "api/video_codecs/builtin_video_decoder_factory.h"
 #include "api/video_codecs/builtin_video_encoder_factory.h"
 #include "modules/audio_device/include/audio_device_default.h"
+#include "modules/video_capture/video_capture.h"
+#include "modules/video_capture/video_capture_factory.h"
 #include "rtc_base/logging.h"
 #include "rtc_base/ssl_adapter.h"
 #include "rtc_base/thread.h"
+#include "rtc_base/time_utils.h"
+#include "third_party/libyuv/include/libyuv.h"
+
+#include "../app/huddle/frames.h"
 
 using namespace webrtc;
 
@@ -190,9 +216,189 @@ private:
     int _peak = 0, _blocks = 0, _said = -1;
 };
 
+// One slot of the shared memory: a stream's pictures, shrunk to what msga
+// shows. The next one goes out once msga has read the last (`got`); those in
+// between are dropped, so a slow window never builds up a queue.
+class Slot : public VideoSinkInterface<VideoFrame> {
+public:
+    void init(int index, uint32_t *pixels) {
+        _index  = index;
+        _pixels = pixels;
+        _mirror = index == 0;
+    }
+    void size(int w, int h) {
+        _w = std::clamp(w, 16, huddle::frames::kMaxW);
+        _h = std::clamp(h, 16, huddle::frames::kMaxH);
+    }
+    void got() { _free = true; }
+    void OnFrame(const VideoFrame &f) override {
+        if (!_pixels || !_free.exchange(false))
+            return;
+        scoped_refptr<I420BufferInterface> b = f.video_frame_buffer()->ToI420();
+        if (b && f.rotation() != kVideoRotation_0)
+            b = I420Buffer::Rotate(*b, f.rotation());
+        if (!b || b->width() <= 0 || b->height() <= 0) {
+            _free = true;
+            return;
+        }
+        const double k = std::min({1.0, double(_w) / b->width(), double(_h) / b->height()});
+        const int    w = std::max(2, int(b->width() * k)), h = std::max(2, int(b->height() * k));
+        if (w != b->width() || h != b->height()) {
+            auto s = I420Buffer::Create(w, h);
+            s->ScaleFrom(*b);
+            b = s;
+        }
+        auto *out = reinterpret_cast<uint8_t *>(_pixels);
+        libyuv::I420ToARGB(
+            b->DataY(),
+            b->StrideY(),
+            b->DataU(),
+            b->StrideU(),
+            b->DataV(),
+            b->StrideV(),
+            out,
+            w * 4,
+            w,
+            h
+        );
+        if (_mirror)
+            libyuv::ARGBMirror(out, w * 4, out, w * 4, w, h);
+        say("frame " + std::to_string(_index) + " " + std::to_string(w) + " " + std::to_string(h));
+    }
+
+private:
+    int               _index  = 0;
+    uint32_t         *_pixels = nullptr;
+    bool              _mirror = false;
+    std::atomic<int>  _w{640}, _h{360};
+    std::atomic<bool> _free{true};
+};
+
+// The camera, or with $MSGA_HUDDLE_PICTURE a moving test card. Also what the
+// peer connection sends, and slot 0's picture.
+class Camera : public AdaptedVideoTrackSource, public VideoSinkInterface<VideoFrame> {
+public:
+    explicit Camera(Slot *preview) : _preview(preview) {}
+    ~Camera() override { stop(); }
+
+    static void list() {
+        std::unique_ptr<VideoCaptureModule::DeviceInfo> info(
+            VideoCaptureFactory::CreateDeviceInfo()
+        );
+        for (uint32_t i = 0; info && i < info->NumberOfDevices(); ++i) {
+            char name[256] = {}, id[256] = {};
+            // One webcam is several devices; the others have no picture formats.
+            if (!info->GetDeviceName(i, name, sizeof name, id, sizeof id) &&
+                info->NumberOfCapabilities(id) > 0)
+                say("camera " + std::to_string(i) + " " + name);
+        }
+    }
+    bool start(int number) {
+        stop();
+        if (std::getenv("MSGA_HUDDLE_PICTURE")) {
+            _card = Thread::Create();
+            _card->Start();
+            _card->PostTask([this] { card(0); });
+            return true;
+        }
+        std::unique_ptr<VideoCaptureModule::DeviceInfo> info(
+            VideoCaptureFactory::CreateDeviceInfo()
+        );
+        for (uint32_t i = 0; info && i < info->NumberOfDevices(); ++i) {
+            char name[256] = {}, id[256] = {};
+            if ((number >= 0 && int(i) != number) ||
+                info->GetDeviceName(i, name, sizeof name, id, sizeof id) ||
+                info->NumberOfCapabilities(id) <= 0)
+                continue;
+            VideoCaptureCapability want, best;
+            want.width     = 1280;
+            want.height    = 720;
+            want.maxFPS    = 30;
+            want.videoType = VideoType::kMJPEG;
+            if (info->GetBestMatchedCapability(id, want, best) < 0)
+                best = want;
+            _device = VideoCaptureFactory::Create(id);
+            if (!_device)
+                continue;
+            _device->RegisterCaptureDataCallback(
+                static_cast<VideoSinkInterface<VideoFrame> *>(this)
+            );
+            if (!_device->StartCapture(best))
+                return true;
+            stop(); // in use by another program, most likely
+        }
+        return false;
+    }
+    void stop() {
+        if (_device) {
+            _device->StopCapture();
+            _device->DeRegisterCaptureDataCallback();
+            _device = nullptr;
+        }
+        if (_card) {
+            _card->Stop();
+            _card = nullptr;
+        }
+    }
+
+    void OnFrame(const VideoFrame &f) override {
+        _preview->OnFrame(f);
+        int w = 0, h = 0, cw = 0, ch = 0, cx = 0, cy = 0;
+        if (!AdaptFrame(f.width(), f.height(), f.timestamp_us(), &w, &h, &cw, &ch, &cx, &cy))
+            return; // the encoder wants fewer
+        if (w == f.width() && h == f.height())
+            return AdaptedVideoTrackSource::OnFrame(f);
+        auto from = f.video_frame_buffer()->ToI420();
+        auto to   = I420Buffer::Create(w, h);
+        to->CropAndScaleFrom(*from, cx, cy, cw, ch);
+        AdaptedVideoTrackSource::OnFrame(
+            VideoFrame::Builder()
+                .set_video_frame_buffer(to)
+                .set_rotation(f.rotation())
+                .set_timestamp_us(f.timestamp_us())
+                .build()
+        );
+    }
+    SourceState         state() const override { return kLive; }
+    bool                remote() const override { return false; }
+    bool                is_screencast() const override { return false; }
+    std::optional<bool> needs_denoising() const override { return std::nullopt; }
+
+private:
+    void card(int n) {
+        constexpr int kW = 640, kH = 360;
+        auto          b = I420Buffer::Create(kW, kH);
+        for (int y = 0; y < kH; ++y)
+            for (int x = 0; x < kW; ++x)
+                b->MutableDataY()[y * b->StrideY() + x] = uint8_t(60 + (x + n * 4) % kW / 5);
+        for (int y = 0; y < kH / 2; ++y)
+            for (int x = 0; x < kW / 2; ++x) {
+                b->MutableDataU()[y * b->StrideU() + x] = uint8_t(y < kH / 4 ? 90 : 170);
+                b->MutableDataV()[y * b->StrideV() + x] = uint8_t(x < kW / 4 ? 90 : 170);
+            }
+        OnFrame(
+            VideoFrame::Builder().set_video_frame_buffer(b).set_timestamp_us(TimeMicros()).build()
+        );
+        _card->PostDelayedHighPrecisionTask([this, n] { card(n + 1); }, TimeDelta::Millis(40));
+    }
+    Slot                             *_preview;
+    scoped_refptr<VideoCaptureModule> _device;
+    std::unique_ptr<Thread>           _card;
+};
+
+struct OnAnswer : SetSessionDescriptionObserver {
+    std::function<void()> then;
+    void                  OnSuccess() override { then(); }
+    void OnFailure(RTCError e) override { say(std::string("error answer: ") + e.message()); }
+};
+
 class Call : public PeerConnectionObserver {
 public:
-    explicit Call(Thread *signaling) : _signaling(signaling) {}
+    Call(Thread *signaling, uint32_t *memory) : _signaling(signaling) {
+        for (int i = 0; i < huddle::frames::kSlots; ++i)
+            _slots[i].init(i, memory ? memory + size_t(i) * huddle::frames::kSlotPixels : nullptr);
+    }
+    Slot *slot(int i) { return i >= 0 && i < huddle::frames::kSlots ? &_slots[i] : nullptr; }
 
     PeerConnectionInterface::IceServer relay;
 
@@ -212,11 +418,35 @@ public:
         _mic->set_enabled(!_muted);
         _mic->AddSink(&_meter);
         _pc->AddTrack(_mic, {"huddle"});
-        auto offer  = make_ref_counted<OnSdp>();
-        offer->then = [this](SessionDescriptionInterface *d) {
-            _pc->SetLocalDescription(make_ref_counted<OnSet>().get(), d);
-        };
-        _pc->CreateOffer(offer.get(), {});
+        _factory = &factory;
+        negotiate(true);
+    }
+    // -2: off.
+    void camera(int number) {
+        _cameraOn = false;
+        if (number > -2) {
+            if (!_camera)
+                _camera = make_ref_counted<Camera>(&_slots[0]);
+            _cameraOn = _camera->start(number);
+            if (!_cameraOn)
+                say("camera-off it could not be opened");
+        } else if (_camera) {
+            _camera->stop();
+        }
+        negotiate();
+    }
+    void watch(std::string_view list) {
+        std::vector<Watch> now;
+        while (!list.empty()) {
+            const std::string one(list.substr(0, list.find(',')));
+            list.remove_prefix(std::min(list.size(), one.size() + 1));
+            const size_t colon = one.find(':');
+            const int    slot  = std::atoi(one.c_str());
+            if (colon != one.npos && slot > 0 && slot < huddle::frames::kSlots)
+                now.push_back({slot, uint32_t(std::strtoul(one.c_str() + colon + 1, nullptr, 10))});
+        }
+        _signaling->BlockingCall([&] { _wanted = std::move(now); });
+        negotiate();
     }
     void mute(bool on) {
         _muted = on;
@@ -228,9 +458,17 @@ public:
         auto          d = CreateSessionDescription(SdpType::kAnswer, sdp, &e);
         if (!d || !_pc)
             return say("error answer: " + e.description);
-        _pc->SetRemoteDescription(make_ref_counted<OnSet>().get(), d.release());
+        auto set  = make_ref_counted<OnAnswer>();
+        set->then = [this] {
+            _busy = false;
+            if (std::exchange(_again, false))
+                negotiateNow();
+        };
+        _pc->SetRemoteDescription(set.get(), d.release());
     }
     void close() {
+        if (_camera)
+            _camera->stop();
         if (_mic)
             _mic->RemoveSink(&_meter);
         if (_pc)
@@ -256,7 +494,131 @@ public:
     }
 
 private:
-    void offer() { // on the signaling thread
+    struct Watch { // a stream msga wants in a slot
+        int      slot;
+        uint32_t stream;
+    };
+    struct Seat { // a video section that receives, kept for reuse
+        scoped_refptr<RtpTransceiverInterface> tr;
+        int                                    slot   = 0; // 0: idle
+        uint32_t                               stream = 0;
+    };
+
+    // One offer at a time; what changes meanwhile goes into the next.
+    void negotiate(bool first = false) {
+        _signaling->PostTask([this, first] {
+            if (!_pc || (!first && !_started))
+                return; // connect() will take it along
+            _started = true;
+            if (_busy)
+                _again = true;
+            else
+                negotiateNow();
+        });
+    }
+    void negotiateNow() {
+        _busy = true;
+        applyCamera();
+        applyWatch();
+        auto offer  = make_ref_counted<OnSdp>();
+        offer->then = [this](SessionDescriptionInterface *d) {
+            auto set  = make_ref_counted<OnAnswer>();
+            set->then = [this] {
+                if (_offered) // the way is known: no candidates to wait for
+                    sendOffer();
+            };
+            _pc->SetLocalDescription(set.get(), d);
+        };
+        _pc->CreateOffer(offer.get(), {});
+    }
+    void applyCamera() {
+        if (!_sender) {
+            if (!_cameraOn)
+                return;
+            _picture = _factory->CreateVideoTrack(_camera, "camera");
+            RtpTransceiverInit init;
+            init.direction  = RtpTransceiverDirection::kSendOnly;
+            init.stream_ids = {"huddle"};
+            RtpEncodingParameters e;
+            e.max_bitrate_bps = huddle::frames::kCameraKbps * 1000;
+            init.send_encodings.push_back(e);
+            auto made = _pc->AddTransceiver(_picture, init);
+            if (!made.ok())
+                return say(std::string("warn camera: ") + made.error().message());
+            _sender = made.MoveValue();
+            preferVp8(*_sender);
+        }
+        _sender->SetDirectionWithError(
+            _cameraOn ? RtpTransceiverDirection::kSendOnly : RtpTransceiverDirection::kInactive
+        );
+    }
+    // What every client of a meeting can read.
+    void preferVp8(RtpTransceiverInterface &t) {
+        auto all = _factory->GetRtpSenderCapabilities(MediaType::VIDEO).codecs;
+        std::stable_partition(all.begin(), all.end(), [](const RtpCodecCapability &c) {
+            return c.name == "VP8";
+        });
+        t.SetCodecPreferences(all);
+    }
+    void applyWatch() {
+        const auto wanted = [&](const Seat &s) {
+            return std::any_of(_wanted.begin(), _wanted.end(), [&](const Watch &w) {
+                return w.slot == s.slot && w.stream == s.stream;
+            });
+        };
+        for (Seat &s : _seats)
+            if (s.slot && !wanted(s)) {
+                track(s)->RemoveSink(&_slots[s.slot]);
+                _slots[s.slot].got();
+                s.slot = 0;
+                s.tr->SetDirectionWithError(RtpTransceiverDirection::kInactive);
+            }
+        for (const Watch &w : _wanted) {
+            Seat *seat = nullptr;
+            bool  have = false;
+            for (Seat &s : _seats) {
+                have |= s.slot == w.slot && s.stream == w.stream;
+                if (!s.slot && !seat)
+                    seat = &s;
+            }
+            if (have)
+                continue;
+            if (!seat) {
+                RtpTransceiverInit init;
+                init.direction = RtpTransceiverDirection::kRecvOnly;
+                auto made      = _pc->AddTransceiver(MediaType::VIDEO, init);
+                if (!made.ok()) {
+                    say(std::string("warn video: ") + made.error().message());
+                    continue;
+                }
+                seat = &_seats.emplace_back(Seat{made.MoveValue()});
+            }
+            seat->tr->SetDirectionWithError(RtpTransceiverDirection::kRecvOnly);
+            seat->slot   = w.slot;
+            seat->stream = w.stream;
+            track(*seat)->AddOrUpdateSink(&_slots[w.slot], {});
+        }
+    }
+    static VideoTrackInterface *track(const Seat &s) {
+        return static_cast<VideoTrackInterface *>(s.tr->receiver()->track().get());
+    }
+    void sendOffer() {
+        std::string sdp, ids;
+        _pc->local_description()->ToString(&sdp);
+        for (const auto &t : _pc->GetTransceivers()) { // in the order of the sections
+            if (t->media_type() != MediaType::VIDEO)
+                continue;
+            uint32_t id = 0;
+            for (const Seat &s : _seats)
+                if (s.tr == t && s.slot)
+                    id = s.stream;
+            ids += (ids.empty() ? "" : ",") + std::to_string(id);
+        }
+        const bool sending = _sender && _cameraOn;
+        say("offer " + encode64(sdp) + (sending ? " 1 " : " 0 ") + (ids.empty() ? "-" : ids));
+    }
+
+    void offer() { // the first: on the signaling thread
         if (_offered || !_pc || !_pc->local_description())
             return;
         std::string sdp;
@@ -264,7 +626,7 @@ private:
         if (sdp.find("typ relay") == std::string::npos)
             return say("error no relay could be reached");
         _offered = true;
-        say("offer " + encode64(sdp));
+        sendOffer();
     }
 
     Thread                                *_signaling;
@@ -272,6 +634,16 @@ private:
     scoped_refptr<AudioTrackInterface>     _mic;
     Meter                                  _meter;
     bool                                   _muted = false, _waiting = false, _offered = false;
+    // The rest on the signaling thread, once connected.
+    PeerConnectionFactoryInterface        *_factory = nullptr;
+    Slot                                   _slots[huddle::frames::kSlots];
+    scoped_refptr<Camera>                  _camera;
+    scoped_refptr<VideoTrackInterface>     _picture;
+    scoped_refptr<RtpTransceiverInterface> _sender;
+    std::vector<Seat>                      _seats;
+    std::vector<Watch>                     _wanted;
+    std::atomic<bool>                      _cameraOn{false};
+    bool                                   _started = false, _busy = false, _again = false;
 };
 
 void listDevices(AudioDeviceModule &adm) {
@@ -283,6 +655,7 @@ void listDevices(AudioDeviceModule &adm) {
     for (int i = 1; i < adm.PlayoutDevices(); ++i)
         if (!adm.PlayoutDeviceName(uint16_t(i), name, guid))
             say("speaker " + std::to_string(i) + " " + name);
+    Camera::list();
     say("devices-end");
 }
 
@@ -340,7 +713,9 @@ int main() {
         say("error the call engine could not start");
         return 1;
     }
-    Call call(signaling.get());
+    void *memory =
+        ::mmap(nullptr, huddle::frames::kBytes, PROT_READ | PROT_WRITE, MAP_SHARED, 3, 0);
+    Call call(signaling.get(), memory == MAP_FAILED ? nullptr : static_cast<uint32_t *>(memory));
     if (real)
         listDevices(*adm);
 
@@ -371,7 +746,16 @@ int main() {
             useSpeaker(*adm, std::atoi(arg.c_str()));
         else if (word == "devices" && real)
             listDevices(*adm);
-        else if (word == "quit")
+        else if (word == "camera")
+            call.camera(arg == "off" ? -2 : std::atoi(arg.c_str()));
+        else if (word == "watch")
+            call.watch(arg);
+        else if (word == "size" || word == "got") {
+            int slot = -1, w = 0, h = 0;
+            std::sscanf(arg.c_str(), "%d %d %d", &slot, &w, &h);
+            if (Slot *s = call.slot(slot))
+                word == "got" ? s->got() : s->size(w, h);
+        } else if (word == "quit")
             break;
     }
     call.close();

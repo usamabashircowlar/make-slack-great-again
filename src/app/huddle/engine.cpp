@@ -1,5 +1,6 @@
 #include "app/huddle/engine.h"
 
+#include "app/huddle/frames.h"
 #include "base/log.h"
 #include "base/process.h"
 #include "base/thread.h"
@@ -10,6 +11,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <spawn.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,6 +27,7 @@ struct Engine::Impl : std::enable_shared_from_this<Engine::Impl> {
     Engine      *owner = nullptr; // null once the Engine is gone
     int          fd = -1, pid = -1;
     base::Thread reader;
+    void        *memory = nullptr;
 
     void post(std::string line, bool end) {
         app.post([weak = weak_from_this(), line = std::move(line), end]() mutable {
@@ -66,6 +69,9 @@ std::string Engine::find() {
 Engine::~Engine() {
     Impl &d = *_impl;
     d.owner = nullptr;
+    if (d.memory)
+        ::munmap(d.memory, frames::kBytes);
+    d.memory = nullptr;
     if (d.fd < 0)
         return;
     ::shutdown(d.fd, SHUT_RDWR); // the end of its stdin, and of our reader
@@ -81,6 +87,12 @@ Engine::~Engine() {
     ::waitpid(d.pid, nullptr, 0);
 }
 
+const uint32_t *Engine::picture(int slot) const {
+    const auto *base = static_cast<const uint32_t *>(_impl->memory);
+    return base && slot >= 0 && slot < frames::kSlots ? base + size_t(slot) * frames::kSlotPixels
+                                                      : nullptr;
+}
+
 bool Engine::start(const std::string &exe) {
     Impl &d = *_impl;
     int   sv[2];
@@ -92,11 +104,26 @@ bool Engine::start(const std::string &exe) {
     ::posix_spawn_file_actions_init(&fa);
     ::posix_spawn_file_actions_adddup2(&fa, sv[1], 0);
     ::posix_spawn_file_actions_adddup2(&fa, sv[1], 1);
+    // The pictures' memory, its descriptor 3. Without it the call goes on,
+    // unseen.
+    int mem = -1;
+#ifdef __linux__
+    mem = ::memfd_create("msga-huddle", MFD_CLOEXEC);
+    if (mem >= 0 && ::ftruncate(mem, off_t(frames::kBytes)) == 0) {
+        void *m = ::mmap(nullptr, frames::kBytes, PROT_READ, MAP_SHARED, mem, 0);
+        if (m != MAP_FAILED) {
+            d.memory = m;
+            ::posix_spawn_file_actions_adddup2(&fa, mem, 3);
+        }
+    }
+#endif
     char *const argv[] = {const_cast<char *>(exe.c_str()), nullptr};
     pid_t       pid    = -1;
     const int   err    = ::posix_spawn(&pid, exe.c_str(), &fa, nullptr, argv, environ);
     ::posix_spawn_file_actions_destroy(&fa);
     ::close(sv[1]);
+    if (mem >= 0)
+        ::close(mem);
     if (err) {
         ::close(sv[0]);
         LOG_WARN("huddle", "%s could not be started: %d", exe.c_str(), err);
@@ -147,7 +174,10 @@ Engine::~Engine() {
 bool Engine::start(const std::string &) {
     return false;
 }
-void Engine::send(std::string_view) {}
+void            Engine::send(std::string_view) {}
+const uint32_t *Engine::picture(int) const {
+    return nullptr;
+}
 
 #endif
 

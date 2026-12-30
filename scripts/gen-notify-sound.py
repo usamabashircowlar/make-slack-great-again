@@ -42,7 +42,18 @@ def envelope(t, dur):
     return math.exp(-(t - attack) * (5.5 / dur))
 
 
+def ring():
+    """sfx/ring.wav, a huddle calling: the chime's bell, softer, twice up."""
+    return [(f, at + n * 0.14, 0.42) for at in (0.0, 0.62)
+            for n, f in enumerate((783.99, 1046.50, 1318.51))]  # G5 C6 E6
+
+
 def main():
+    render(NOTES, 'notify.wav')
+    render(ring(), 'ring.wav', 0.6)
+
+
+def render(NOTES, name, AMPLITUDE=AMPLITUDE):
     # End exactly at the last note's tail: the exponential decay is already at
     # ~-48 dB there, so there's no audible click and no point padding silence.
     total = max(start + dur for _, start, dur in NOTES)
@@ -66,7 +77,7 @@ def main():
     scale = AMPLITUDE / peak
 
     out_dir = os.path.join(os.path.dirname(__file__), os.pardir, "sfx")
-    out_path = os.path.normpath(os.path.join(out_dir, "notify.wav"))
+    out_path = os.path.normpath(os.path.join(out_dir, name))
     with wave.open(out_path, "w") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)

@@ -96,6 +96,8 @@ enum class Icon : uint16_t {
     Trash2,
     Underline,
     Users,
+    VideoOff,
+    Video,
     Volleyball,
     WcClose,
     WcMaximize,
@@ -106,15 +108,15 @@ enum class Icon : uint16_t {
     Tray,
     Logo,
 };
-constexpr int kIconCount = 98;
+constexpr int kIconCount = 100;
 
 // Path data for drawIcon() (format: src/tools/icons.py).
 namespace iconData {
 constexpr int kUnit = 32; // quanta per viewBox unit
 constexpr int kDefaultSize = 768; // viewBox side when the blob says 0
 constexpr int kDefaultStroke = 64; // stroke width when flags has 8
-extern const uint8_t  kData[8550];
-extern const uint16_t kOffsets[99];
+extern const uint8_t  kData[8739];
+extern const uint16_t kOffsets[101];
 } // namespace iconData
 
 } // namespace gfx

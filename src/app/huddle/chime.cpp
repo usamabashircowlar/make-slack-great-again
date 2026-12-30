@@ -136,6 +136,62 @@ bool decode(std::string_view message, Frame &out) {
             return each(r.data, [&](Reader &a) {
                 if (a.field == 3)
                     out.sdpAnswer = a.data;
+                if (a.field != 2)
+                    return true;
+                Allocation al;
+                if (!each(a.data, [&](Reader &s) {
+                        if (s.field == 1)
+                            al.label = s.data;
+                        else if (s.field == 2)
+                            al.stream = uint32_t(s.number);
+                        else if (s.field == 3)
+                            al.group = uint32_t(s.number);
+                        return true;
+                    }))
+                    return false;
+                out.allocations.push_back(std::move(al));
+                return true;
+            });
+        case 8: // index
+            return each(r.data, [&](Reader &a) {
+                if (a.field != 2)
+                    return true;
+                VideoSource v;
+                bool        video = true;
+                if (!each(a.data, [&](Reader &s) {
+                        switch (s.field) {
+                        case 1:
+                            v.stream = uint32_t(s.number);
+                            break;
+                        case 3:
+                            v.kbps = uint32_t(s.number);
+                            break;
+                        case 6:
+                            v.group = uint32_t(s.number);
+                            break;
+                        case 8:
+                            v.attendee = s.data;
+                            break;
+                        case 9:
+                            video = s.number == 2;
+                            break;
+                        case 10:
+                            v.externalUser = s.data;
+                            break;
+                        case 11:
+                            v.width = int(s.number & 0xffff);
+                            break;
+                        case 12:
+                            v.height = int(s.number & 0xffff);
+                            break;
+                        default:
+                            break;
+                        }
+                        return true;
+                    }))
+                    return false;
+                if (video && v.stream)
+                    out.videos.push_back(std::move(v));
                 return true;
             });
         case 18: // audio_metadata
@@ -218,11 +274,13 @@ std::string join(int64_t nowMs) {
 }
 
 std::string subscribe(
-    int64_t          nowMs,
-    std::string_view sdpOffer,
-    std::string_view audioHost,
-    std::string_view attendee,
-    bool             muted
+    int64_t                      nowMs,
+    std::string_view             sdpOffer,
+    std::string_view             audioHost,
+    std::string_view             attendee,
+    bool                         muted,
+    const std::vector<uint32_t> &receive,
+    Camera                       camera
 ) {
     std::string mic, body;
     num(mic, 1, 1); // stream_id
@@ -232,9 +290,23 @@ std::string subscribe(
     num(mic, 6, 1); // group_id
     num(mic, 7, 400000);
     bytes(mic, 8, attendee);
-    num(mic, 9, 1);  // audio
-    num(body, 1, 1); // RX
+    num(mic, 9, 1);                    // audio
+    num(body, 1, camera.kbps ? 3 : 1); // DUPLEX : RX
     bytes(body, 2, mic);
+    if (camera.kbps) {
+        std::string cam;
+        num(cam, 1, camera.stream);
+        num(cam, 2, 30);
+        num(cam, 3, camera.kbps);
+        bytes(cam, 4, kCameraLabel);
+        num(cam, 6, camera.group);
+        num(cam, 7, uint64_t(camera.kbps) * 1000);
+        bytes(cam, 8, attendee);
+        num(cam, 9, 2); // video
+        bytes(body, 2, cam);
+    }
+    for (const uint32_t id : receive)
+        num(body, 3, id);
     bytes(body, 4, sdpOffer);
     bytes(body, 5, audioHost);
     num(body, 6, 0);

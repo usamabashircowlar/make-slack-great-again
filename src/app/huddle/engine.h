@@ -5,6 +5,7 @@
 
 #include "prim/fn.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -26,8 +27,11 @@ public:
     // not installed (huddles open in the browser then).
     static std::string find();
 
-    bool start(const std::string &exe);
-    void send(std::string_view line);
+    bool            start(const std::string &exe);
+    void            send(std::string_view line);
+    // The slot's shared picture (frames.h), null when there is no memory for
+    // them. Its writer waits for "got".
+    const uint32_t *picture(int slot) const;
 
     prim::Fn<void(std::string line)> onLine;
     prim::Fn<void()>                 onExit; // it ended without being asked to

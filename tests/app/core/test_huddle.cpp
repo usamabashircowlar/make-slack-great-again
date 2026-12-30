@@ -3,6 +3,7 @@
 // (../../support/fake_chime.py), and SlackBackend asking for the seat. No
 // sound device is opened and nothing talks to Slack or Amazon.
 #include "app/huddle/call.h"
+#include "app/huddle/frames.h"
 #include "app/slack/slack_backend.h"
 #include "support/fake_chime.h"
 #include "support/fake_slack_server.h"
@@ -43,7 +44,8 @@ TEST("chime: frames survive the trip, broken ones are refused") {
     CHECK(ch::decode(ch::pingPong(1'798'000'000'000, false, 300), f));
     CHECK(f.type == ch::Type::PingPong && f.ping && f.pingId == 300);
     CHECK(ch::decode(ch::pingPong(1, true, 1), f) && !f.ping);
-    const std::string sub = ch::subscribe(1, std::string(700, 's'), "host", "me", true);
+    const std::string sub =
+        ch::subscribe(1, std::string(700, 's'), "host", "me", true, {0, 12, 300}, {1400});
     CHECK(ch::decode(sub, f) && f.type == ch::Type::Subscribe);
     CHECK(ch::decode(ch::leave(1), f) && f.type == ch::Type::Leave);
     CHECK(!ch::decode("", f));
@@ -150,6 +152,44 @@ TEST("call: left before the seat came, destroyed mid-call") {
         REQUIRE(pumpUntil([&] { return call.state() == State::Live; }));
     }
     CHECK(pumpUntil([&] { return c.has("engine-end") && c.has("leave"); }));
+}
+
+TEST("call: cameras and a shared screen are watched when asked for") {
+    Chime   &c = chime();
+    Call     call(app(), quick());
+    int      pictures[huddle::frames::kSlots] = {};
+    uint32_t colour                           = 0;
+    call.onPicture                            = [&](int slot, const uint32_t *px, int w, int h) {
+        ++pictures[slot];
+        CHECK(w == 320 && h == 180);
+        colour = px[w * h - 1];
+    };
+    call.connect(seat(c, "/video"), FAKE_CHIME_SCRIPT);
+    REQUIRE(pumpUntil([&] { return call.videos().size() == 2; })); // not my own
+    const huddle::Video cam = call.videos()[0], screen = call.videos()[1];
+    CHECK(!cam.screen && cam.stream == 11 && cam.width == 1280); // the larger of its two
+    CHECK(screen.screen && screen.stream == 20);
+    CHECK_STR(screen.attendee, "att-U2");
+    CHECK_STR(screen.user, "U2");
+    CHECK(cam.slot > 0 && screen.slot > 0 && cam.slot != screen.slot);
+    pumpFor(100);
+    CHECK(!c.has("engine watch")); // nobody looks: nothing is fetched
+    call.setSize(cam.slot, 640, 360);
+    call.setWatching(true);
+    REQUIRE(pumpUntil([&] { return pictures[cam.slot] && pictures[screen.slot]; }));
+    CHECK(colour == 0xFFCC2200);
+    CHECK(pumpUntil([&] { return c.has("engine got " + std::to_string(screen.slot)); }));
+    CHECK(c.has("engine size " + std::to_string(cam.slot) + " 640 360"));
+    call.setCamera(true, 0);
+    REQUIRE(pumpUntil([&] { return pictures[0] > 0; }));
+    CHECK(colour == 0xFF2255CC && call.cameraOn());
+    call.setMuted(true); // ends the fake's screen
+    REQUIRE(pumpUntil([&] { return call.videos().size() == 1; }));
+    CHECK(call.videos()[0] == cam); // the camera keeps its slot
+    call.setCamera(true, 7);
+    REQUIRE(pumpUntil([&] { return !call.cameraOn(); }));
+    CHECK_STR(call.cameraError(), "busy");
+    CHECK(call.state() == State::Live);
 }
 
 TEST("slack: the seat comes from rooms.join, and goes back") {

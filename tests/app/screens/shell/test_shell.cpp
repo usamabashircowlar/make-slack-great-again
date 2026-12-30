@@ -29,6 +29,7 @@
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
 #include "screens/shell/huddle_panel.h"
+#include "screens/shell/huddle_stage.h"
 #include "screens/shell/pick_field.h"
 #include "screens/shell/channel_details.h"
 #include "screens/shell/channel_dialogs.h"
@@ -7728,6 +7729,47 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
         CHECK(until([&] { return !w.sh->huddleCall(); }));
         CHECK(!panel.visible());
         CHECK(opened.empty());
+        // Somebody's camera and screen bring the window up, once.
+        w.fa.huddleUrl = chime.url + "/video";
+        w.sh->header().huddle()->onClick();
+        CHECK(!w.sh->huddleStage());
+        REQUIRE(until([&] { return w.sh->huddleStage() != nullptr; }));
+        REQUIRE(until([&] { return w.sh->huddleStage()->look().people.size() == 3; }));
+        {
+            const auto &stage  = *w.sh->huddleStage();
+            const auto  people = stage.look().people; // the screen, the other, me
+            CHECK(
+                people[0].screen && !people[1].screen && people[1].slot > 0 && people[2].slot < 0
+            );
+            CHECK(until([&] {
+                return stage.hasPicture(people[0].slot) && stage.hasPicture(people[1].slot);
+            }));
+            CHECK(stage.tileRect(0).w > 2 * stage.tileRect(1).w);
+            CHECK(panel.look().people.size() == 2); // the screen is no person
+            panel.onCamera();
+            CHECK(until([&] { return stage.hasPicture(0); }));
+            CHECK(stage.look().camera && panel.look().camera);
+            stage.onMute(); // the fake's screen ends
+            CHECK(until([&] { return stage.look().people.size() == 2 && stage.look().muted; }));
+            CHECK(std::abs(stage.tileRect(0).w - stage.tileRect(1).w) < 1);
+        }
+        w.sh->huddleWindow()->onCloseRequested();
+        pump();
+        CHECK(!w.sh->huddleStage() && w.sh->huddleCall()); // the call goes on
+        panel.onWindow();
+        REQUIRE(w.sh->huddleStage());
+        w.sh->huddleStage()->onLeave();
+        CHECK(until([&] { return !w.sh->huddleCall() && !w.sh->huddleStage(); }));
+        // One in a DM rings until it is taken, dismissed or over.
+        invite(false);
+        invite(true);
+        CHECK(w.sh->huddleRings() == 1);
+        CHECK(until([&] { return w.sh->huddleRings() == 2; }, 5000));
+        panel.onDismiss();
+        app().platform().post([] {});
+        const int64_t t = base::monotonicMs();
+        until([&] { return base::monotonicMs() - t > 3300; }, 4000);
+        CHECK(w.sh->huddleRings() == 2);
         // A workspace signed out of mid-call takes the call along.
         w.fa.huddleUrl = chime.url + "/quiet";
         w.sh->header().huddle()->onClick();

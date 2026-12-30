@@ -30,6 +30,7 @@ add_library(msga_app_core STATIC
     huddle/engine.cpp
     huddle/call.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/sfx_ring.cpp
 )
 # The notification chime (sfx/notify.wav) compiled in as a byte array.
 add_custom_command(
@@ -38,6 +39,13 @@ add_custom_command(
             -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sfx_notify.cpp -DNAMESPACE=sounds::data
             -DNAME=kNotifyWav -P ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../sfx/notify.wav ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+    VERBATIM)
+add_custom_command( # a huddle calling
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sfx_ring.cpp
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/../../sfx/ring.wav
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/sfx_ring.cpp -DNAMESPACE=sounds::data
+            -DNAME=kRingWav -P ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../sfx/ring.wav ${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed.cmake
     VERBATIM)
 # Crash reports (crash/crash_handler.cpp) carry the version and build time.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../../version.cmake)

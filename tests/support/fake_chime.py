@@ -5,6 +5,9 @@
                             URL's path picks what happens once I am in:
                               /ok      Mira talks, then mutes, then leaves
                               /drop    the first connection dies when live
+                              /video   U2 has a camera on (two sizes) and shares
+                                       a screen; the screen ends on my "leave"-less
+                                       mute
                               /ended   the meeting ends (audio status 410)
                               /refuse  the token is refused (close 4403)
   fake_chime.py             msga-huddle's stand-in: answers "go" with an offer
@@ -89,6 +92,11 @@ class Handler(socketserver.StreamRequestHandler):
     def person(self, stream, user, muted=0, **more):
         return f(1, f(1, stream) + f(2, 'att-' + user) + f(3, muted) + f(4, 'T1-R1-' + user))
 
+    def video(self, stream, group, user, w, h, tail=''):
+        user = os.environ.get('FAKE_HUDDLE_USERS', 'U1,U2').split(',')[int(user[1]) - 1]
+        return f(2, f(1, stream) + f(3, w) + f(6, group) + f(8, 'att-' + user + tail) + f(9, 2)
+                 + f(10, 'T1-R1-' + user) + f(11, w) + f(12, h))
+
     def handle(self):
         path = self.server.log
         head = self.rfile.readline().decode()
@@ -143,6 +151,8 @@ class Handler(socketserver.StreamRequestHandler):
         elif kind == 16:
             on = parse(m[17])[1]
             log(path, 'mute %d' % on)
+            if mode == '/video':  # the screen goes
+                self.frame(5, f(8, self.video(11, 5, 'U2', 1280, 720)))
             self.frame(18, f(19, f(1, f(1, 1) + f(3, on))))  # the stream's number alone, as Chime does
         elif kind == 19:
             p = parse(m[20])
@@ -155,7 +165,11 @@ class Handler(socketserver.StreamRequestHandler):
     def play(self, mode):
         try:
             time.sleep(.15)
-            if mode == '/drop' and mode not in drops:
+            if mode == '/video':
+                self.frame(5, f(8, self.video(10, 5, 'U2', 320, 180) + self.video(11, 5, 'U2', 1280, 720)
+                                + self.video(20, 6, 'U2', 1600, 900, '#content')
+                                + self.video(9, 4, 'U1', 640, 360)))  # my own: not for me
+            elif mode == '/drop' and mode not in drops:
                 drops.add(mode)
                 self.connection.shutdown(2)
             elif mode == '/ended':
@@ -173,16 +187,31 @@ class Handler(socketserver.StreamRequestHandler):
             pass
 
 
+def picture(slot, colour, w=320, h=180):
+    try:
+        os.pwrite(3, struct.pack('=I', colour) * (w * h), slot * 1920 * 1080 * 4)
+        print('frame %d %d %d' % (slot, w, h), flush=True)
+    except OSError:
+        pass  # not given any memory
+
+
 def helper():
     path = os.environ['FAKE_HUDDLE_LOG']
-    print('mic 1 Headset\nspeaker 2 Speakers\ndevices-end', flush=True)
+    print('mic 1 Headset\nspeaker 2 Speakers\ncamera 0 Webcam\ndevices-end', flush=True)
     for line in sys.stdin:
         line = line.strip()
         log(path, 'engine ' + line)
         if line == 'go':
-            print('offer ' + base64.b64encode(b'v=0\no=- 1 2').decode(), flush=True)
+            print('offer ' + base64.b64encode(b'v=0\no=- 1 2').decode() + ' 0 -', flush=True)
         elif line.startswith('answer '):
             print('state connected\nlevel 40', flush=True)
+        elif line.startswith('watch '):  # a red picture for each, once
+            for one in filter(None, line[6:].split(',')):
+                picture(int(one.split(':')[0]), 0xFFCC2200)
+        elif line == 'camera 7':
+            print('camera-off busy', flush=True)
+        elif line.startswith('camera ') and line != 'camera off':
+            picture(0, 0xFF2255CC)
         elif line == 'mic 9':  # a crash
             os._exit(3)
     log(path, 'engine-end')

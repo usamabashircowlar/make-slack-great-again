@@ -57,6 +57,7 @@ class ThreadsPage;
 class ConvTabs;
 class HuddleBanner;
 class HuddlePanel;
+class HuddleStage;
 class Menus;
 class MessageSearch;
 class ProfileCards;
@@ -361,7 +362,10 @@ public:
     Sidebar                    &sidebar() { return *_sidebar; }
     HuddleBanner               *huddleBanner() const { return _huddleBanner; }
     HuddlePanel                *huddlePanel() const { return _huddlePanel; }
-    const huddle::Call         *huddleCall() const; // null: in none
+    const huddle::Call         *huddleCall() const;  // null: in none
+    HuddleStage                *huddleStage() const; // its window's, while open
+    ui::Window                 *huddleWindow() const;
+    int                         huddleRings() const; // rung for the one calling (tests)
     Composer                   &composer() { return *_composer; }
     Composer                   *threadComposer();
     // The thread panel (the messages screens' ThreadPanel), null without them.
@@ -523,6 +527,11 @@ private:
     void        huddleInvite(const std::string &key, const model::Conversation &c);
     void        huddleWorkspaceGone(const std::string &key);
     void        showHuddleDevices(ui::RectF at);
+    void        setHuddleCamera(bool on, int number = -1);
+    void        openHuddleWindow(bool front);
+    void        closeHuddleWindow();
+    void        refreshHuddleWindow();
+    void        ringHuddle(bool on);
     std::string workspaceIconPath() const;
     void        refreshWorkspaceIcon();
     void        setWaiting(bool on);
@@ -814,6 +823,7 @@ private:
         std::string join;             // a huddle's link (its "Join" action)
         int64_t     postedAt = 0;     // base::nowSecs(), set by postNotification -- pruning
         bool        onRead   = false; // a new message's: taken back once read (withdrawRead)
+        bool        ringing  = false; // a huddle's, which has its own sound; not saved
     };
     // Notification id -> where it opens. Persisted to _notifyPath: macOS
     // and Windows keep delivered notifications around across launches, so

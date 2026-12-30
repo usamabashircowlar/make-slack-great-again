@@ -3397,11 +3397,11 @@ msgstr "メンションのみ"
 msgid "Mute and hide"
 msgstr "ミュートして非表示"
 
-#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
 msgid "Mute"
 msgstr "ミュート"
 
-#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
 msgid "Unmute"
 msgstr "ミュート解除"
 
@@ -3637,7 +3637,7 @@ msgstr "表示するメンバーがいません。"
 msgid "No one here matches “%1”."
 msgstr "「%1」に一致するメンバーはいません。"
 
-#: src/app/screens/shell/header.cpp
+#: src/app/screens/shell/header.cpp src/app/screens/shell/shell_huddle.cpp
 msgid "Huddle"
 msgstr ""
 
@@ -3794,17 +3794,33 @@ msgstr ""
 msgid "A huddle is happening"
 msgstr "ハドルが開催中です"
 
-#: src/app/screens/shell/huddle_panel.cpp
-msgid "Microphone and speakers"
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
+msgid "Turn camera on"
 msgstr ""
 
-#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+#: src/app/screens/shell/huddle_panel.cpp
+msgid "Open the huddle window"
+msgstr ""
+
+#: src/app/screens/shell/huddle_panel.cpp
+msgid "Microphone, speakers and camera"
+msgstr ""
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
 msgid "Leave"
 msgstr "閉じる"
 
 #: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/voice_strip.cpp
 msgid "Dismiss"
 msgstr "閉じる"
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
+msgid "Turn camera off"
+msgstr ""
+
+#: src/app/screens/shell/huddle_stage.cpp
+msgid "%1's screen"
+msgstr ""
 
 #: src/app/screens/shell/message_search.cpp
 msgid "Unknown channel"
@@ -4496,11 +4512,19 @@ msgid "Waiting for others to join"
 msgstr ""
 
 #: src/app/screens/shell/shell_huddle.cpp
+msgid "The camera couldn't be used. Another program may have it open."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
 msgid "Microphone"
 msgstr ""
 
 #: src/app/screens/shell/shell_huddle.cpp
 msgid "Speakers"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Camera"
 msgstr ""
 
 #: src/app/screens/shell/shell_language.cpp

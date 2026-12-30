@@ -18,6 +18,8 @@ using i18n::tr;
 namespace sounds::data {
 extern const unsigned char kNotifyWav[];
 extern const unsigned      kNotifyWav_size;
+extern const unsigned char kRingWav[];
+extern const unsigned      kRingWav_size;
 } // namespace sounds::data
 
 namespace sounds {
@@ -30,14 +32,15 @@ constexpr std::string_view kSystem = "system:";
 // to a real file under the cache dir once and reused there. A size
 // change (a release re-rendered the chime) rewrites it.
 // BLOCKING: run off the UI thread.
-std::string bundledPath(const std::string &dir) {
+std::string bundledPath(const std::string &dir, bool ring) {
     if (dir.empty())
         return {};
-    const std::string path = file::join(dir, "sfx-notify.wav");
-    if (file::size(path) == int64_t(data::kNotifyWav_size))
+    const std::string path = file::join(dir, ring ? "sfx-ring.wav" : "sfx-notify.wav");
+    const unsigned    size = ring ? data::kRingWav_size : data::kNotifyWav_size;
+    if (file::size(path) == int64_t(size))
         return path;
     const std::string_view bytes(
-        reinterpret_cast<const char *>(data::kNotifyWav), data::kNotifyWav_size
+        reinterpret_cast<const char *>(ring ? data::kRingWav : data::kNotifyWav), size
     );
     if (!file::makeDirs(dir) || !file::writeAtomic(path, bytes, 0600))
         return {};
@@ -74,7 +77,9 @@ void play(plat::App &app, const std::string &id) {
     auto path = std::make_shared<std::string>();
     model::runInBackground(
         app,
-        [path, dir = identity::cacheDir(app)] { *path = bundledPath(dir); },
+        [path, dir = identity::cacheDir(app), ring = id == kRingId] {
+            *path = bundledPath(dir, ring);
+        },
         [path, name] { plat::audio::playSound(name, *path); }
     );
 }

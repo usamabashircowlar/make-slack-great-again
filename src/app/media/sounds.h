@@ -23,6 +23,8 @@ struct Entry {
 
 // The id used when none is configured, or when a stored one won't resolve.
 inline constexpr const char *kDefaultId = "bundled:notify";
+// A huddle calling, about a second long; not one to choose for messages.
+inline constexpr const char *kRingId    = "bundled:ring";
 
 // The sounds bundled with the app (just the chime), labels translated.
 std::vector<Entry> bundled();

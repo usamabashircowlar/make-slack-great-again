@@ -1,0 +1,62 @@
+// The huddle's own window: everyone's camera (or their avatar), a shared
+// screen large with the others beside it, and mute, camera and leave below.
+// It shows what it is given (shell_huddle.cpp); pictures arrive by slot.
+#pragma once
+
+#include "ui/ui.h"
+
+#include "prim/fn.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace shell {
+
+class Avatars;
+
+class HuddleStage final : public ui::View {
+public:
+    struct Person {
+        std::string name, avatar;
+        int         slot    = -1; // their pictures'; -1 = no camera on
+        bool        talking = false, muted = false;
+        bool        screen                           = false; // a shared screen, not a face
+        bool        operator==(const Person &) const = default;
+    };
+    struct Look {
+        std::vector<Person> people;
+        bool                muted = false, camera = false;
+        std::string         status;
+        bool                operator==(const Look &) const = default;
+    };
+    explicit HuddleStage(Avatars &avatars);
+    ~HuddleStage() override;
+
+    void        show(Look look);
+    const Look &look() const { return _look; }
+    // A new picture for a slot (huddle::Call::onPicture); copied.
+    void        picture(int slot, const uint32_t *pixels, int w, int h);
+    // Whether that slot has one on screen (tests).
+    bool        hasPicture(int slot) const;
+    ui::RectF   tileRect(size_t i) const;
+
+    prim::Fn<void()>                       onMute, onCamera, onLeave;
+    // The most a slot can show, in device pixels, whenever that changes.
+    prim::Fn<void(int slot, int w, int h)> onSize;
+
+    void layout() override;
+    void paint(gfx::Painter &p) override;
+
+private:
+    class Tile;
+    class Round;
+    Avatars            &_avatars;
+    Look                _look;
+    std::vector<Tile *> _tiles;
+    ui::Label          *_status;
+    ui::View           *_bar;
+    Round              *_mute, *_camera, *_leave;
+};
+
+} // namespace shell

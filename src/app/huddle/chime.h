@@ -44,14 +44,36 @@ struct AudioLevel {
     int      muted  = -1;
 };
 
+// INDEX: a picture being sent. One camera can be several streams of a group,
+// in different sizes. A shared screen's attendee ends in "#content".
+struct VideoSource {
+    uint32_t    stream = 0, group = 0, kbps = 0;
+    int         width = 0, height = 0;
+    std::string attendee, externalUser;
+};
+
+struct Allocation {
+    std::string label;
+    uint32_t    stream = 0, group = 0;
+};
+inline constexpr std::string_view kCameraLabel = "AmazonChimeExpressVideo";
+// My camera in an offer. After the first one it goes by the numbers the
+// server allocated, or its picture is dropped at the next offer.
+struct Camera {
+    uint32_t kbps   = 0; // 0 = off
+    uint32_t stream = 2, group = 2;
+};
+
 struct Frame {
     Type                     type   = Type::Join;
     uint32_t                 status = 0; // the error frame's (0 = none)
     std::string              error;
-    Turn                     turn;      // JoinAck
-    std::string              sdpAnswer; // SubscribeAck
-    std::vector<AudioStream> streams;   // AudioStreams
-    std::vector<AudioLevel>  levels;    // AudioMetadata
+    Turn                     turn;        // JoinAck
+    std::string              sdpAnswer;   // SubscribeAck
+    std::vector<Allocation>  allocations; // SubscribeAck: the numbers my streams got
+    std::vector<AudioStream> streams;     // AudioStreams
+    std::vector<AudioLevel>  levels;      // AudioMetadata
+    std::vector<VideoSource> videos;      // Index: all there are
     uint32_t                 audioStatus = 0;
     bool                     ping        = false; // PingPong: a ping to answer
     uint32_t                 pingId      = 0;
@@ -61,13 +83,16 @@ struct Frame {
 bool decode(std::string_view message, Frame &out);
 
 std::string join(int64_t nowMs);
-// The audio offer: my microphone's stream and everyone's mix.
+// The offer: my microphone, everyone's mix, my camera while it is on,
+// and the video streams to receive, one per video section (0 = none in it).
 std::string subscribe(
-    int64_t          nowMs,
-    std::string_view sdpOffer,
-    std::string_view audioHost,
-    std::string_view attendee,
-    bool             muted
+    int64_t                      nowMs,
+    std::string_view             sdpOffer,
+    std::string_view             audioHost,
+    std::string_view             attendee,
+    bool                         muted,
+    const std::vector<uint32_t> &receive = {},
+    Camera                       camera  = {}
 );
 std::string mute(int64_t nowMs, bool muted);
 std::string pingPong(int64_t nowMs, bool pong, uint32_t id);
