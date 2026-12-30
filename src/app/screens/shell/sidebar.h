@@ -65,6 +65,7 @@ class ConvRow;
 class DmList;
 class Menus;
 class SectionHeader;
+class HuddlePanel;
 class SidebarFooter;
 class TeammateRow;
 
@@ -232,6 +233,7 @@ public:
     // its row.
     void           setMenus(Menus *m) { _menus = m; }
     SidebarFooter &footer() { return *_footer; }
+    HuddlePanel   *huddlePanel() const { return _huddle; }
 
     void paint(gfx::Painter &p) override; // the nav gradient
 
@@ -302,6 +304,7 @@ private:
     ActivityPage                          *_activity = nullptr;
     Mode                                   _mode     = Mode::Sections;
     SidebarFooter                         *_footer   = nullptr;
+    HuddlePanel                           *_huddle   = nullptr;
     Menus                                 *_menus    = nullptr;
     std::vector<ConvRow *>                 _rows;
     std::vector<ConvRow *>                 _rowOf; // by ConvRef: the row, else null

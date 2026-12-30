@@ -141,6 +141,9 @@ struct Context {
     // server's own message or channel link, a Slack deep link or permalink.
     // False leaves the URL to its system handler.
     prim::Fn<bool(const std::string &)> openLink;
+    // Starts the conversation's huddle, or joins the one there is. Set by the
+    // shell.
+    prim::Fn<void(ConvRef)>             startHuddle;
 
     bool unreadHeld(ConvRef conv, Ts root) const {
         for (const UnreadHold &h : unreadHolds)

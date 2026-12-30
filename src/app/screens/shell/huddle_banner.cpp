@@ -20,7 +20,7 @@ public:
         style().row().height(22).padding(12, 0, 12, 0).items(Align::Center).noShrink();
         add<Label>(tr("Join"), Font::SmallSemibold, C::Online)->setHitTransparent(true);
     }
-    std::string tooltip() const override { return tr("Opens the huddle in Slack for web"); }
+    std::string tooltip() const override { return tr("Join the huddle"); }
 };
 
 } // namespace

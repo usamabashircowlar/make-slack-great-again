@@ -362,13 +362,11 @@ ConvHeader::ConvHeader(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _av
     members->onClick = [this, members] { openMembers(members->windowRect()); };
     _members         = members;
     _count           = members->count;
-    auto *huddle     = actions->add<GlyphButton>(
-        Icon::Headphones, 28, 16, C::FormIcon, tr("Opens the huddle in Slack for web")
-    );
+    auto *huddle = actions->add<GlyphButton>(Icon::Headphones, 28, 16, C::FormIcon, tr("Huddle"));
     huddle->style().margins(0, 0, 2, 0);
     huddle->onClick = [this] {
-        if (_conv != kNoConv && _ctx.openUrl)
-            _ctx.openUrl(huddleJoinUrl(_ctx.store, _conv));
+        if (_conv != kNoConv && _ctx.startHuddle)
+            _ctx.startHuddle(_conv);
     };
     _huddle = huddle;
     _star   = actions->add<StarButton>();

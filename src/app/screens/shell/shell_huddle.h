@@ -1,0 +1,29 @@
+// The Shell's one huddle (shell_huddle.cpp): the call, whose it is, and one
+// somebody has started with me.
+#pragma once
+
+#include "app/huddle/call.h"
+#include "app/model/backend.h"
+#include "screens/shell/shell.h"
+
+#include <memory>
+#include <string>
+
+namespace shell {
+
+struct Shell::Huddles {
+    struct Where { // a conversation of a workspace; its Store may go away
+        std::string key, conv;
+        bool        operator==(const Where &) const = default;
+    };
+    std::unique_ptr<huddle::Call> call; // null: in none
+    Where                         at;
+    model::Backend::HuddleSeat    seat;
+    std::string                   notice; // why the last one ended, for a while
+    Where                         invite; // conv "" = none
+    plat::TimerId                 clock = 0, noticeTimer = 0;
+    bool                          refreshing = false;
+    std::shared_ptr<int>          alive      = std::make_shared<int>(0);
+};
+
+} // namespace shell

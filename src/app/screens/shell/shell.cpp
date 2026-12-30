@@ -29,6 +29,8 @@
 #include "screens/shell/context_menus.h"
 #include "screens/shell/header.h"
 #include "screens/shell/huddle_banner.h"
+#include "screens/shell/huddle_panel.h"
+#include "screens/shell/shell_huddle.h"
 #include "screens/shell/dm_list.h"
 #include "screens/shell/message_search.h"
 #include "screens/shell/nav_chrome.h"
@@ -1022,6 +1024,7 @@ Shell::Shell(
     buildRail(body);
     _sidebar = body->add<Sidebar>(ctx, _avatars);
     _sidebar->style().width(kListW).noShrink();
+    buildHuddles();
     // The visit stamps come back from the settings and go there again 1.5 s
     // after the last change (coalesced).
     _sidebar->setVisited({_settings.visitedAt.begin(), _settings.visitedAt.end()});
@@ -1527,6 +1530,7 @@ void Shell::showForm(model::Backend *be, model::Form form) {
 }
 
 Shell::~Shell() {
+    destroyHuddles();
     _ctx.app.cancelTimer(_errorTimer);
     _ctx.app.cancelTimer(_railNavTimer);
     for (plat::TimerId id : _resolveTimers)
@@ -1939,8 +1943,8 @@ void Shell::buildMain(View *parent, bool flushEdges) {
     // The huddle banner: under the tabs, over the messages.
     _huddleBanner         = _mainPane->add<HuddleBanner>();
     _huddleBanner->onJoin = [this] {
-        if (_current != kNoConv && _ctx.openUrl)
-            _ctx.openUrl(huddleJoinUrl(_ctx.store, _current));
+        if (_current != kNoConv && _ctx.startHuddle)
+            _ctx.startHuddle(_current);
     };
     // The error banner: under the tabs, across the pane, danger.icon on
     // surface.raised text, 6/12 padding, fonts.md, centred; hidden after 5 s
@@ -3684,6 +3688,8 @@ void Shell::activateNotification(uint64_t id, const std::string &action, const s
     saveNotifiedSoon();
     // A huddle's "Join": the browser, the window left where it is.
     if (action == "join" && !to.join.empty()) {
+        if (huddlesHere(to.key))
+            return startHuddle(to.key, to.convId);
         if (_ctx.openUrl)
             _ctx.openUrl(to.join);
         else
@@ -3760,7 +3766,9 @@ void Shell::showTab(int tab) {
 void Shell::updateHuddleBanner() {
     const bool on = _current != kNoConv && _header->visible() &&
                     _ctx.backend().capabilities().huddles &&
-                    _ctx.store().conversation(_current).huddleActive;
+                    _ctx.store().conversation(_current).huddleActive &&
+                    !(_huddles->call && _huddles->at.key == _activeKey &&
+                      _huddles->at.conv == _ctx.store().conversation(_current).id);
     if (_huddleBanner->visible() != on)
         _huddleBanner->setVisible(on);
 }
@@ -4995,6 +5003,7 @@ void Shell::detachWorkspace(const std::string &key) {
     });
     if (it == _running.end())
         return;
+    huddleWorkspaceGone(key); // while its backend can still say goodbye
     (*it)->store->unobserve((*it)->observer);
     _running.erase(it);
     // A Store attached again for it is new: its collapsed sections load anew.

@@ -1829,7 +1829,7 @@ msgstr "言語"
 msgid "App language"
 msgstr "アプリの言語"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell_huddle.cpp
 msgid "System default"
 msgstr "システムのデフォルト"
 
@@ -2271,7 +2271,7 @@ msgstr "%1: お知らせ、デプロイは15時に行われます"
 msgid "%1 started a huddle"
 msgstr "%1さんがハドルを開始しました"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/huddle_banner.cpp src/app/screens/shell/shell_notify.cpp src/app/slack/slack_json.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/huddle_banner.cpp src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/shell_notify.cpp src/app/slack/slack_json.cpp
 msgid "Join"
 msgstr "参加"
 
@@ -2447,7 +2447,7 @@ msgstr "%1でAPIキーを取得…"
 msgid "Enter the server URL first"
 msgstr "まずサーバーURLを入力してください"
 
-#: src/app/screens/settings/settings_pages.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell_huddle.cpp
 msgid "Connecting…"
 msgstr "接続中…"
 
@@ -3397,11 +3397,11 @@ msgstr "メンションのみ"
 msgid "Mute and hide"
 msgstr "ミュートして非表示"
 
-#: src/app/screens/shell/context_menus.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
 msgid "Mute"
 msgstr "ミュート"
 
-#: src/app/screens/shell/context_menus.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
 msgid "Unmute"
 msgstr "ミュート解除"
 
@@ -3637,9 +3637,9 @@ msgstr "表示するメンバーがいません。"
 msgid "No one here matches “%1”."
 msgstr "「%1」に一致するメンバーはいません。"
 
-#: src/app/screens/shell/header.cpp src/app/screens/shell/huddle_banner.cpp
-msgid "Opens the huddle in Slack for web"
-msgstr "Slack（ブラウザ版）でハドルを開きます"
+#: src/app/screens/shell/header.cpp
+msgid "Huddle"
+msgstr ""
 
 #: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Search messages"
@@ -3787,8 +3787,24 @@ msgid_plural "%n more background jobs"
 msgstr[0] "他%n件のバックグラウンドジョブ"
 
 #: src/app/screens/shell/huddle_banner.cpp
+msgid "Join the huddle"
+msgstr ""
+
+#: src/app/screens/shell/huddle_banner.cpp
 msgid "A huddle is happening"
 msgstr "ハドルが開催中です"
+
+#: src/app/screens/shell/huddle_panel.cpp
+msgid "Microphone and speakers"
+msgstr ""
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "閉じる"
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/voice_strip.cpp
+msgid "Dismiss"
+msgstr "閉じる"
 
 #: src/app/screens/shell/message_search.cpp
 msgid "Unknown channel"
@@ -4158,10 +4174,6 @@ msgstr ""
 msgid "Leave %1? You'll stop getting its messages. To come back to a private channel, someone has to add you."
 msgstr ""
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
-msgid "Leave"
-msgstr "閉じる"
-
 #: src/app/screens/shell/shell.cpp
 msgid "Submitting notification to macOS…"
 msgstr "macOS に通知を送信しています…"
@@ -4447,6 +4459,50 @@ msgstr "セクションを削除"
 msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
 msgstr "「%1」を削除しますか？ 中の会話は元の場所に戻ります。"
 
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "The huddle couldn't start: its helper program didn't run."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Slack closed the huddle."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "You joined this huddle on another device."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "The connection to the huddle was lost."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Couldn't connect to the huddle."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Started a huddle"
+msgstr "ハドルを開始しました"
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Reconnecting…"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Someone"
+msgstr "誰か"
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Waiting for others to join"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Microphone"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Speakers"
+msgstr ""
+
 #: src/app/screens/shell/shell_language.cpp
 msgid "%1 is available"
 msgstr "%1 を利用できます"
@@ -4490,14 +4546,6 @@ msgstr "ここはエージェント自身のワークスペースです。ここ
 #: src/app/screens/shell/shell_links.cpp
 msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
 msgstr "エージェントがまだ設定されていません。Claude Codeのワークスペースを追加するか、設定 → AIアシスタンスで外部エージェントを追加してください。"
-
-#: src/app/screens/shell/shell_notify.cpp
-msgid "Someone"
-msgstr "誰か"
-
-#: src/app/screens/shell/shell_notify.cpp
-msgid "Started a huddle"
-msgstr "ハドルを開始しました"
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "You asked to be reminded about a message."
@@ -5173,10 +5221,6 @@ msgid "Cancel voice input (Esc)"
 msgstr "音声入力をキャンセル（Esc）"
 
 #: src/app/screens/shell/voice_strip.cpp
-msgid "Dismiss"
-msgstr "閉じる"
-
-#: src/app/screens/shell/voice_strip.cpp
 msgid "Esc to cancel"
 msgstr "Escでキャンセル"
 
@@ -5383,6 +5427,14 @@ msgid "You don't have permission to change this."
 msgstr "これを変更する権限がありません。"
 
 #: src/app/slack/slack_actions.cpp
+msgid "Couldn't join the huddle."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Slack doesn't allow huddles here."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
 msgid "You don't have permission to add people to this channel."
 msgstr ""
 
@@ -5518,6 +5570,9 @@ msgstr "ダウンロードに失敗しました: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "ダウンロードした更新ファイルが破損しています（チェックサム不一致）。"
+
+#~ msgid "Opens the huddle in Slack for web"
+#~ msgstr "Slack（ブラウザ版）でハドルを開きます"
 
 #~ msgid "%1 joined."
 #~ msgstr "%1 が参加しました。"

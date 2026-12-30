@@ -38,6 +38,10 @@ namespace app_i18n {
 class Downloader;
 }
 
+namespace huddle {
+class Call;
+}
+
 namespace shell {
 
 class CanvasPage;
@@ -52,6 +56,7 @@ class ScheduledPage;
 class ThreadsPage;
 class ConvTabs;
 class HuddleBanner;
+class HuddlePanel;
 class Menus;
 class MessageSearch;
 class ProfileCards;
@@ -355,6 +360,8 @@ public:
 
     Sidebar                    &sidebar() { return *_sidebar; }
     HuddleBanner               *huddleBanner() const { return _huddleBanner; }
+    HuddlePanel                *huddlePanel() const { return _huddlePanel; }
+    const huddle::Call         *huddleCall() const; // null: in none
     Composer                   &composer() { return *_composer; }
     Composer                   *threadComposer();
     // The thread panel (the messages screens' ThreadPanel), null without them.
@@ -480,30 +487,42 @@ private:
     // The open channel at a Threads card's thread root (pageBackTo).
     void jumpToThreadRoot(model::ConvRef conv, model::Ts root);
 #endif
-    void        openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
+    void  openSettingsAt(uint8_t page); // a settings::SettingsDialog::Page
     // Settings on that page: an open one turns to it (and comes forward).
-    void        openSettingsPage(uint8_t page);
-    void        buildTitleBar(ui::View *parent);
-    void        buildRail(ui::View *parent);
-    void        buildMain(ui::View *parent, bool flushEdges);
-    void        showMessageArea(); // out of a full-width thread panel
-    void        closeThreadOnEscape();
-    void        updateTopicLine();
-    void        pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
-    bool        offerAgentSetup();   // …the latter with no agent to ask
-    bool        offerSaving();       // …the former where messages can't be saved
-    void        offerSettings(const char *title, const char *text, uint8_t page);
-    void        addWorkspace(ui::PointF anchor);
-    void        togglePin();  // "Pin window on top"
-    void        syncChrome(); // the OS-drawn chrome follows the app theme
+    void  openSettingsPage(uint8_t page);
+    void  buildTitleBar(ui::View *parent);
+    void  buildRail(ui::View *parent);
+    void  buildMain(ui::View *parent, bool flushEdges);
+    void  showMessageArea(); // out of a full-width thread panel
+    void  closeThreadOnEscape();
+    void  updateTopicLine();
+    void  pressTool(int tool); // Ctrl+Shift+A, Ctrl+Shift+B
+    bool  offerAgentSetup();   // …the latter with no agent to ask
+    bool  offerSaving();       // …the former where messages can't be saved
+    void  offerSettings(const char *title, const char *text, uint8_t page);
+    void  addWorkspace(ui::PointF anchor);
+    void  togglePin();  // "Pin window on top"
+    void  syncChrome(); // the OS-drawn chrome follows the app theme
     // macOS full screen: no title bar strip; the conversation header moves
     // over the right pane, so the rail and the sidebar reach the top.
-    void        syncFullScreenChrome();
-    float       titleBarHeight() const; // 0 while the strip is hidden
-    void        updateTitleButtons();
-    void        updateHeader();
-    void        applyScheduleSend();
-    void        updateHuddleBanner();
+    void  syncFullScreenChrome();
+    float titleBarHeight() const; // 0 while the strip is hidden
+    void  updateTitleButtons();
+    void  updateHeader();
+    void  applyScheduleSend();
+    void  updateHuddleBanner();
+    // The huddle I am in (shell_huddle.cpp).
+    struct Huddles;
+    void        buildHuddles();
+    void        destroyHuddles();
+    bool        huddlesHere(const std::string &key); // …or do they open in the browser?
+    void        startHuddle(const std::string &key, const std::string &convId);
+    void        leaveHuddle();
+    void        refreshHuddle();
+    void        huddleSoon();
+    void        huddleInvite(const std::string &key, const model::Conversation &c);
+    void        huddleWorkspaceGone(const std::string &key);
+    void        showHuddleDevices(ui::RectF at);
     std::string workspaceIconPath() const;
     void        refreshWorkspaceIcon();
     void        setWaiting(bool on);
@@ -727,10 +746,12 @@ private:
     std::optional<std::string> _collapsedFor;
 
     ui::Button    *_pinBtn = nullptr, *_minBtn = nullptr, *_maxBtn = nullptr, *_closeBtn = nullptr;
-    ui::Clickable *_prefsBtn                = nullptr;
-    ConvHeader    *_header                  = nullptr;
-    ConvTabs      *_tabs                    = nullptr;
-    HuddleBanner  *_huddleBanner            = nullptr;
+    ui::Clickable *_prefsBtn     = nullptr;
+    ConvHeader    *_header       = nullptr;
+    ConvTabs      *_tabs         = nullptr;
+    HuddleBanner  *_huddleBanner = nullptr;
+    HuddlePanel   *_huddlePanel  = nullptr; // the sidebar's
+    std::unique_ptr<Huddles>      _huddles;
     TypingIndicator              *_typing   = nullptr;
     ui::View                     *_messages = nullptr, *_mainPane = nullptr;
     CanvasPage                   *_canvas   = nullptr;

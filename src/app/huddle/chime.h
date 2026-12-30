@@ -30,11 +30,12 @@ struct Turn {
     std::string              user, password;
     std::vector<std::string> uris;
 };
-// AUDIO_STREAM_ID_INFO: someone's audio came, went or was muted.
+// AUDIO_STREAM_ID_INFO: a stream that names its attendee came (or is still
+// here); one with only `muted` was muted or unmuted; one with neither is gone.
 struct AudioStream {
     uint32_t    id = 0;
     std::string attendee, externalUser;
-    bool        muted = false, dropped = false;
+    int         muted = -1; // -1 = not said
 };
 // AUDIO_METADATA: how loud a stream is; only what the frame says.
 struct AudioLevel {

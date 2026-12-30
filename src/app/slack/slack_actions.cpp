@@ -2477,7 +2477,8 @@ void SlackBackend::leaveHuddle(ConvRef conv, const HuddleSeat &seat) {
             {{"channel_id", convId(conv)}, {"call_id", seat.callId}, {"attendee_id", seat.attendee}}
         ),
         [](const json::Document &, const std::string &err) {
-            if (!err.empty() && err != "cancelled")
+            // Not every workspace has it: hanging up says the same.
+            if (!err.empty() && err != "cancelled" && err != "feature_not_enabled")
                 LOG_WARN("slack", "rooms.leave: %s", err.c_str());
         });
 }

@@ -1847,7 +1847,7 @@ msgstr "Język"
 msgid "App language"
 msgstr "Język aplikacji"
 
-#: src/app/screens/settings/settings_dialog.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/shell_huddle.cpp
 msgid "System default"
 msgstr "Domyślny systemowy"
 
@@ -2289,7 +2289,7 @@ msgstr "%1: Uwaga, wdrożenie idzie o 15:00"
 msgid "%1 started a huddle"
 msgstr "%1 rozpoczął naradę"
 
-#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/huddle_banner.cpp src/app/screens/shell/shell_notify.cpp src/app/slack/slack_json.cpp
+#: src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/huddle_banner.cpp src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/shell_notify.cpp src/app/slack/slack_json.cpp
 msgid "Join"
 msgstr "Dołącz"
 
@@ -2465,7 +2465,7 @@ msgstr "Pobierz klucz API z %1…"
 msgid "Enter the server URL first"
 msgstr "Najpierw wpisz adres URL serwera"
 
-#: src/app/screens/settings/settings_pages.cpp
+#: src/app/screens/settings/settings_pages.cpp src/app/screens/shell/shell_huddle.cpp
 msgid "Connecting…"
 msgstr "Łączenie…"
 
@@ -3423,11 +3423,11 @@ msgstr "Tylko wzmianki"
 msgid "Mute and hide"
 msgstr "Wycisz i ukryj"
 
-#: src/app/screens/shell/context_menus.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
 msgid "Mute"
 msgstr "Wycisz"
 
-#: src/app/screens/shell/context_menus.cpp
+#: src/app/screens/shell/context_menus.cpp src/app/screens/shell/huddle_panel.cpp
 msgid "Unmute"
 msgstr "Wyłącz wyciszenie"
 
@@ -3663,9 +3663,9 @@ msgstr "Brak członków do pokazania."
 msgid "No one here matches “%1”."
 msgstr "Nikt tutaj nie pasuje do „%1”."
 
-#: src/app/screens/shell/header.cpp src/app/screens/shell/huddle_banner.cpp
-msgid "Opens the huddle in Slack for web"
-msgstr "Otwiera huddle w Slacku w przeglądarce"
+#: src/app/screens/shell/header.cpp
+msgid "Huddle"
+msgstr ""
 
 #: src/app/screens/shell/header.cpp src/app/screens/shell/message_search.cpp src/app/screens/shell/shortcuts.cpp
 msgid "Search messages"
@@ -3823,8 +3823,24 @@ msgstr[1] "jeszcze %n zadania w tle"
 msgstr[2] "jeszcze %n zadań w tle"
 
 #: src/app/screens/shell/huddle_banner.cpp
+msgid "Join the huddle"
+msgstr ""
+
+#: src/app/screens/shell/huddle_banner.cpp
 msgid "A huddle is happening"
 msgstr "Trwa huddle"
+
+#: src/app/screens/shell/huddle_panel.cpp
+msgid "Microphone and speakers"
+msgstr ""
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+msgid "Leave"
+msgstr "Wyjdź"
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/voice_strip.cpp
+msgid "Dismiss"
+msgstr "Odrzuć"
 
 #: src/app/screens/shell/message_search.cpp
 msgid "Unknown channel"
@@ -4194,10 +4210,6 @@ msgstr ""
 msgid "Leave %1? You'll stop getting its messages. To come back to a private channel, someone has to add you."
 msgstr ""
 
-#: src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
-msgid "Leave"
-msgstr "Wyjdź"
-
 #: src/app/screens/shell/shell.cpp
 msgid "Submitting notification to macOS…"
 msgstr "Wysyłanie powiadomienia do macOS…"
@@ -4485,6 +4497,50 @@ msgstr "Usuń sekcję"
 msgid "Delete \"%1\"? Its conversations go back to where they were listed before."
 msgstr "Usunąć „%1”? Jej rozmowy wrócą tam, gdzie były wcześniej."
 
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "The huddle couldn't start: its helper program didn't run."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Slack closed the huddle."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "You joined this huddle on another device."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "The connection to the huddle was lost."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Couldn't connect to the huddle."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Started a huddle"
+msgstr "Rozpoczął huddle"
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Reconnecting…"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
+msgid "Someone"
+msgstr "Ktoś"
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Waiting for others to join"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Microphone"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Speakers"
+msgstr ""
+
 #: src/app/screens/shell/shell_language.cpp
 msgid "%1 is available"
 msgstr "Dostępny jest język: %1"
@@ -4528,14 +4584,6 @@ msgstr "To workspace samego agenta: po prostu napisz do niego tutaj."
 #: src/app/screens/shell/shell_links.cpp
 msgid "No agent is set up yet. Add a Claude Code workspace, or an external agent in Settings → AI assistance."
 msgstr "Nie skonfigurowano jeszcze żadnego agenta. Dodaj workspace Claude Code albo agenta zewnętrznego w Ustawieniach → Pomoc AI."
-
-#: src/app/screens/shell/shell_notify.cpp
-msgid "Someone"
-msgstr "Ktoś"
-
-#: src/app/screens/shell/shell_notify.cpp
-msgid "Started a huddle"
-msgstr "Rozpoczął huddle"
 
 #: src/app/screens/shell/shell_notify.cpp
 msgid "You asked to be reminded about a message."
@@ -5217,10 +5265,6 @@ msgid "Cancel voice input (Esc)"
 msgstr "Anuluj wejście głosowe (Esc)"
 
 #: src/app/screens/shell/voice_strip.cpp
-msgid "Dismiss"
-msgstr "Odrzuć"
-
-#: src/app/screens/shell/voice_strip.cpp
 msgid "Esc to cancel"
 msgstr "Esc — anuluj"
 
@@ -5427,6 +5471,14 @@ msgid "You don't have permission to change this."
 msgstr "Nie masz uprawnień, aby to zmienić."
 
 #: src/app/slack/slack_actions.cpp
+msgid "Couldn't join the huddle."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
+msgid "Slack doesn't allow huddles here."
+msgstr ""
+
+#: src/app/slack/slack_actions.cpp
 msgid "You don't have permission to add people to this channel."
 msgstr ""
 
@@ -5564,6 +5616,9 @@ msgstr "Pobieranie nieudane: %1"
 #: src/app/update/updater.cpp
 msgid "Downloaded update is corrupt (checksum mismatch)."
 msgstr "Pobrana aktualizacja jest uszkodzona (niezgodność sumy kontrolnej)."
+
+#~ msgid "Opens the huddle in Slack for web"
+#~ msgstr "Otwiera huddle w Slacku w przeglądarce"
 
 #~ msgid "%1 joined."
 #~ msgstr "%1 dołączył."

@@ -105,6 +105,10 @@ public:
     // broadcast replies or scheduled sends. I look phantom-away (no official
     // client) until the footer's toggle hides me; the toggle and status stay.
     Capabilities capabilities() const override;
+    // $MSGA_DEMO_HUDDLE: a signaling server (tests/support/fake_chime.py) for
+    // the demo's huddles; without it there are none.
+    void
+    joinHuddle(model::ConvRef conv, prim::Fn<void(HuddleSeat, std::string error)> done) override;
     // The fixture stands in for a Slack workspace (its mark on custom emoji).
     Service      service() const override { return Service::Slack; }
     SelfPresence selfPresence() const override { return {true, false, false, _hidden}; }

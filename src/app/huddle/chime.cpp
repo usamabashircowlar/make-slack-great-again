@@ -175,9 +175,6 @@ bool decode(std::string_view message, Frame &out) {
                         case 4:
                             st.externalUser = s.data;
                             break;
-                        case 5:
-                            st.dropped = s.number != 0;
-                            break;
                         default:
                             break;
                         }

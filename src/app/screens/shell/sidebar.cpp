@@ -16,6 +16,7 @@
 #include "screens/shell/shell_text.h"
 #include "screens/shell/activity_page.h"
 #include "screens/shell/dm_list.h"
+#include "screens/shell/huddle_panel.h"
 #include "screens/shell/sidebar_footer.h"
 #include "screens/shell/sidebar_model.h"
 #include "screens/shell/teammate_page.h"
@@ -759,8 +760,8 @@ public:
         if (!huddle) {
             huddle          = add<HuddlePill>();
             huddle->onClick = [this] {
-                if (sidebar._ctx.openUrl)
-                    sidebar._ctx.openUrl(huddleJoinUrl(sidebar._ctx.store, conv));
+                if (sidebar._ctx.startHuddle)
+                    sidebar._ctx.startHuddle(conv);
             };
         }
         return huddle;
@@ -950,6 +951,7 @@ Sidebar::Sidebar(screens::Context &ctx, Avatars &avatars) : _ctx(ctx), _avatars(
         if (_menus)
             _menus->showChat(conv, at);
     };
+    _huddle = add<HuddlePanel>(avatars);
     _footer = add<SidebarFooter>(*this, ctx, avatars);
 
     _observer = ctx.store.observe(model::Store::kAnyConv, [this](const model::Change &ch) {

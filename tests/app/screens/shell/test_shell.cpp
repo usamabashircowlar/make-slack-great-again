@@ -14,6 +14,9 @@
 #include "net/net.h"
 #include "app/mrkdwn/mrkdwn.h"
 #include "app/mrkdwn/markdown.h"
+#ifdef FAKE_CHIME_SCRIPT
+#include "support/fake_chime.h"
+#endif
 #include "support/test.h"
 #include "base/file.h"
 #include "base/time.h"
@@ -25,6 +28,7 @@
 #include "base/str.h"
 #include "screens/common/file_dialogs.h"
 #include "screens/common/remote_images.h"
+#include "screens/shell/huddle_panel.h"
 #include "screens/shell/pick_field.h"
 #include "screens/shell/channel_details.h"
 #include "screens/shell/channel_dialogs.h"
@@ -4560,12 +4564,23 @@ struct LiveFake : fake::FakeBackend {
     Capabilities capabilities() const override {
         Capabilities c = fake::FakeBackend::capabilities();
         c.huddles      = huddles;
+        c.huddleCalls  = !huddleUrl.empty();
         c.fileUpload   = fileUpload;
         return c;
     }
-    bool threadFollowed(ConvRef, Ts root) const override { return root == followedRoot; }
-    void requestPresence(UserRef u) override { presenceAsked.push_back(u); }
-    void loadFile(const std::string &id, FileDone done) override {
+    void joinHuddle(ConvRef c, prim::Fn<void(HuddleSeat, std::string)> done) override {
+        huddleLog += "+" + _store.conversation(c).id;
+        if (huddleUrl == "refuse")
+            return done({}, "Slack doesn't allow huddles here.");
+        done({huddleUrl, "h:1", "att-U1", "tok", "R1"}, {});
+    }
+    void leaveHuddle(ConvRef c, const HuddleSeat &s) override {
+        huddleLog += "-" + _store.conversation(c).id + s.callId;
+    }
+    std::string huddleUrl, huddleLog;
+    bool        threadFollowed(ConvRef, Ts root) const override { return root == followedRoot; }
+    void        requestPresence(UserRef u) override { presenceAsked.push_back(u); }
+    void        loadFile(const std::string &id, FileDone done) override {
         requestedFile = id;
         done(fileForLink, {});
     }
@@ -7634,6 +7649,95 @@ TEST("notifications: a sender's picture not decoded yet is waited for, not skipp
     CHECK_STR(n.title, "Mira Okafor");
     CHECK(n.imageSize.w == 64 && n.imageSize.h == 64);
 }
+
+#ifdef FAKE_CHIME_SCRIPT
+TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
+    using Kind              = shell::HuddlePanel::Look::Kind;
+    fakechime::Chime &chime = fakechime::chime();
+    REQUIRE(!chime.url.empty());
+    ::setenv("MSGA_HUDDLE_HELPER", FAKE_CHIME_SCRIPT, 1);
+    {
+        TwoWorkspaces w;
+        std::string   opened;
+        w.ctx.openUrl = [&](const std::string &u) { opened = u; };
+        w.fa.huddles = w.fb.huddles = true;
+        w.fa.huddleUrl = w.fb.huddleUrl = chime.url + "/quiet";
+        Store        &a                 = w.a;
+        const ConvRef general           = a.findConversation("C0GENERAL");
+        const auto   &panel             = *w.sh->huddlePanel();
+        CHECK(!panel.visible());
+        w.sh->open(general);
+        w.sh->header().huddle()->onClick();
+        CHECK(panel.visible() && panel.look().kind == Kind::Call);
+        CHECK_STR(panel.look().title, "#general");
+        CHECK_STR(panel.look().status, "Connecting\xE2\x80\xA6");
+        REQUIRE(until([&] { return panel.look().people.size() == 2; }));
+        CHECK(opened.empty()); // no browser
+        CHECK(until([&] { return panel.look().status.starts_with("0:0"); }));
+        CHECK(until([&] { return panel.look().people[0].talking; })); // me, first
+        panel.onMute();
+        REQUIRE(until([&] { return panel.look().muted; }));
+        CHECK(panel.look().people[0].muted && !panel.look().people[0].talking);
+        // Again on the same one: nothing. No green banner over it either.
+        w.sh->header().huddle()->onClick();
+        CHECK_STR(w.fa.huddleLog, "+C0GENERAL");
+        a.updateConversation(general, [](Conversation &c) { c.huddleActive = true; });
+        pump();
+        CHECK(!w.sh->huddleBanner()->visible());
+        // Another workspace's, from its notification: the first is left.
+        w.sh->activateNotification(0, "", ""); // an unknown one does no harm
+        const uint64_t before = lastNotification(nullptr);
+        w.b.updateConversation(w.b.findConversation("D0MIRA"), [&](Conversation &c) {
+            c.huddleActive       = true;
+            c.huddleLink         = "https://app.slack.com/huddle/T/D";
+            c.huddleParticipants = {w.b.findUser("U0MIRA")};
+        });
+        pump();
+        plat::TestHooks::NotificationProbe n;
+        REQUIRE(lastNotification(&n) > before);
+        CHECK(panel.look().kind == Kind::Call); // the call keeps the card
+        w.sh->activateNotification(lastNotification(nullptr), "join", "");
+        CHECK_STR(w.fa.huddleLog, "+C0GENERAL-C0GENERALR1");
+        CHECK_STR(w.fb.huddleLog, "+D0MIRA");
+        CHECK_STR(panel.look().title, "Mira Okafor");
+        REQUIRE(until([&] { return panel.look().people.size() == 2; }));
+        panel.onLeave();
+        CHECK(!panel.visible() && !w.sh->huddleCall());
+        CHECK_STR(w.fb.huddleLog, "+D0MIRA-D0MIRAR1");
+        // An invitation in a DM: the card offers it until dismissed or over.
+        const ConvRef dm     = a.findConversation("D0MIRA");
+        const auto    invite = [&](bool on) {
+            a.updateConversation(dm, [&](Conversation &c) {
+                c.huddleActive       = on;
+                c.huddleParticipants = {a.findUser("U0MIRA")};
+            });
+            pump();
+        };
+        invite(true);
+        CHECK(panel.visible() && panel.look().kind == Kind::Invite);
+        CHECK_STR(panel.look().title, "Mira Okafor");
+        invite(false);
+        CHECK(!panel.visible());
+        invite(true);
+        panel.onDismiss();
+        CHECK(!panel.visible());
+        invite(false);
+        invite(true);
+        w.fa.huddleUrl = "refuse";
+        panel.onJoin();
+        CHECK(until([&] { return !w.sh->huddleCall(); }));
+        CHECK(!panel.visible());
+        CHECK(opened.empty());
+        // A workspace signed out of mid-call takes the call along.
+        w.fa.huddleUrl = chime.url + "/quiet";
+        w.sh->header().huddle()->onClick();
+        CHECK(w.sh->huddleCall());
+        w.sh->detachWorkspace(kKeyA);
+        CHECK(!w.sh->huddleCall() && !panel.visible());
+    }
+    ::unsetenv("MSGA_HUDDLE_HELPER");
+}
+#endif
 
 TEST("huddles: the start notifies once with Join; the pill and the banner follow the room") {
     TwoWorkspaces w;

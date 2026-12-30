@@ -391,6 +391,7 @@ void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv
     const std::string tag = str::concat({key, "\x1F", c.id});
     if (!c.huddleActive) {
         _notifiedHuddles.erase(tag);
+        huddleInvite(key, c);
         return;
     }
     if (_notifiedHuddles.count(tag))
@@ -407,6 +408,7 @@ void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv
         ))
         return;
     _notifiedHuddles.insert(tag);
+    huddleInvite(key, c);
     if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
         return; // the banner says it
     const auto          &ps      = c.huddleParticipants;

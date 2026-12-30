@@ -105,7 +105,7 @@ private:
     std::vector<Person>             _people;
     std::vector<Device>             _mics, _speakers, _newMics, _newSpeakers;
     int                             _mic = -1, _speaker = -1;
-    bool                            _muted = false, _talking = false;
+    bool                            _muted = false, _talking = false, _stale = false;
     int64_t                         _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
     uint32_t                        _pings     = 0;
     int                             _tries     = 0;

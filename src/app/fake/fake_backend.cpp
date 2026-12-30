@@ -583,22 +583,31 @@ void FakeBackend::deleteFile(ConvRef conv, Ts ts, const std::string &fileId) {
     });
 }
 
+void FakeBackend::joinHuddle(ConvRef, prim::Fn<void(HuddleSeat, std::string error)> done) {
+    const char *url = std::getenv("MSGA_DEMO_HUDDLE");
+    if (url)
+        done({url, "h:1", "att-U0ALEX", "demo", {}}, {});
+    else
+        done({}, "not supported");
+}
+
 FakeBackend::Capabilities FakeBackend::capabilities() const {
     Capabilities c;
-    c.memberList       = true;
-    c.threadsView      = true;
-    c.activityView     = true;
-    c.messageReminders = true;
-    c.canvases         = true;
-    c.bookmarks        = true;
-    c.sharedFiles      = true;
-    c.fileUpload       = true;
-    c.customSections   = true; // this run only
-    c.vips             = true;
-    c.groupDms         = true;
-    c.addMembers       = true;
-    c.searchFilters    = true;
-    c.workflows        = !_fx.workflows.empty(); // the fixture's
+    c.huddles = c.huddleCalls = std::getenv("MSGA_DEMO_HUDDLE") != nullptr;
+    c.memberList              = true;
+    c.threadsView             = true;
+    c.activityView            = true;
+    c.messageReminders        = true;
+    c.canvases                = true;
+    c.bookmarks               = true;
+    c.sharedFiles             = true;
+    c.fileUpload              = true;
+    c.customSections          = true; // this run only
+    c.vips                    = true;
+    c.groupDms                = true;
+    c.addMembers              = true;
+    c.searchFilters           = true;
+    c.workflows               = !_fx.workflows.empty(); // the fixture's
     return c;
 }
 

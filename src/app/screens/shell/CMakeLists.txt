@@ -18,6 +18,8 @@ add_library(msga_screens_shell STATIC
     header.cpp
     header_jobs.cpp
     huddle_banner.cpp
+    huddle_panel.cpp
+    shell_huddle.cpp
     nav_chrome.cpp
     nav_history.cpp
     desktop_entry.cpp

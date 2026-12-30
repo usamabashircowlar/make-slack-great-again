@@ -4,17 +4,12 @@
 // sound device is opened and nothing talks to Slack or Amazon.
 #include "app/huddle/call.h"
 #include "app/slack/slack_backend.h"
-#include "base/file.h"
-#include "base/str.h"
+#include "support/fake_chime.h"
 #include "support/fake_slack_server.h"
 #include "support/test.h"
 
-#include <cstdio>
-#include <cstdlib>
-#include <fcntl.h>
 #include <memory>
 #include <string>
-#include <unistd.h>
 
 namespace {
 
@@ -24,48 +19,8 @@ using fakeslack::pumpUntil;
 using huddle::Call;
 using State = huddle::Call::State;
 
-// The signaling server, one per process; what it and the engine heard.
-struct Chime {
-    std::string log, url;
-    FILE       *pipe = nullptr;
-    Chime() {
-        char dir[] = "/tmp/msga-huddle-XXXXXX";
-        log        = std::string(mkdtemp(dir)) + "/log";
-        ::setenv("FAKE_HUDDLE_LOG", log.c_str(), 1);
-        // Its stdin stays ours to close: it ends with this process.
-        int in[2];
-        if (::pipe(in))
-            return;
-        ::fcntl(in[1], F_SETFD, FD_CLOEXEC); // or the server would hold its own stdin open
-        const std::string cmd = str::concat(
-            {"exec python3 " FAKE_CHIME_SCRIPT " serve ", log, " <&", std::to_string(in[0])}
-        );
-        pipe = ::popen(cmd.c_str(), "r");
-        ::close(in[0]);
-        char line[64] = {};
-        int  port     = 0;
-        if (pipe && std::fgets(line, sizeof line, pipe) && std::sscanf(line, "PORT %d", &port) == 1)
-            url = "ws://127.0.0.1:" + std::to_string(port);
-    }
-    std::string heard() const {
-        std::string s;
-        file::readAll(log, &s);
-        return s;
-    }
-    bool   has(std::string_view what) const { return heard().find(what) != std::string::npos; }
-    size_t count(std::string_view what) const {
-        const std::string s = heard();
-        size_t            n = 0;
-        for (size_t at = 0; (at = s.find(what, at)) != std::string::npos; at += what.size())
-            ++n;
-        return n;
-    }
-};
-Chime &chime() {
-    static Chime c;
-    std::remove(c.log.c_str());
-    return c;
-}
+using fakechime::Chime;
+using fakechime::chime;
 
 Call::Timing quick() {
     return {.pingMs = 100, .silenceMs = 2000, .giveUpMs = 1500, .retryMs = 50, .connectMs = 1500};
@@ -116,11 +71,14 @@ TEST("call: joins, hears who is there, mutes and leaves") {
     REQUIRE(pumpUntil([&] { return person(call, "U2") && person(call, "U2")->talking; }));
     CHECK(person(call, "U1"));
     CHECK(pumpUntil([&] { return call.talking(); }));
+    REQUIRE(pumpUntil([&] { return person(call, "U2") && !person(call, "U2")->talking; }));
     REQUIRE(pumpUntil([&] { return person(call, "U2") && person(call, "U2")->muted; }));
-    CHECK(!person(call, "U2")->talking);
     REQUIRE(pumpUntil([&] { return !person(call, "U2"); })); // gone
     call.setMuted(true);
     CHECK(!call.talking());
+    CHECK(pumpUntil([&] {
+        return person(call, "U1") && person(call, "U1")->muted;
+    })); // still there
     CHECK(pumpUntil([&] { return c.has("\nmute 1") && c.has("engine mute 1"); }));
     CHECK(pumpUntil([&] { return c.has("pong 7") && c.has("\nping"); }));
     CHECK(c.count("engine go") == 1); // one media connection, whatever the index does

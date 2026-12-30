@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 
 namespace huddle {
 
@@ -19,7 +20,8 @@ int64_t            nowMs() {
     return base::nowSecs() * 1000;
 }
 
-constexpr int kTalkingVolume = 50; // -dBov: louder than this is speech
+constexpr int kTalkingVolume = 42; // -dBov: louder is speech, as Chime's own client has it
+constexpr int kSilence       = 127;
 
 // A closed socket or process may be the one whose callback runs now.
 template <class T>
@@ -121,6 +123,7 @@ void Call::drop() {
 void Call::attempt() {
     _attemptAt = _heardAt = base::monotonicMs();
     _pings                = 0;
+    _stale                = true;
     _ws                   = std::make_unique<net::WebSocket>(_app);
     _ws->onOpen           = [this] { send(chime::join(nowMs())); };
     _ws->onBinary         = [this](std::string m) { onFrame(m); };
@@ -233,39 +236,52 @@ void Call::onFrame(std::string_view message) {
             end("elsewhere");
         break;
     case chime::Type::AudioStreams: {
+        // Taken up again: this frame lists everybody.
+        if (std::exchange(_stale, false))
+            _people.clear();
         for (chime::AudioStream &s : f.streams) {
             const auto it = std::find_if(_people.begin(), _people.end(), [&](const Person &p) {
                 return s.attendee.empty() ? p.stream == s.id : p.attendee == s.attendee;
             });
-            // A stream that names nobody, or was dropped, is someone gone.
-            if (s.attendee.empty() || s.dropped) {
-                if (it != _people.end())
+            if (s.attendee.empty()) {
+                if (it != _people.end() && s.muted < 0)
                     _people.erase(it);
+                else if (it != _people.end())
+                    it->muted = s.muted != 0;
                 continue;
             }
             Person &p  = it != _people.end() ? *it : _people.emplace_back();
             p.stream   = s.id;
-            p.muted    = s.muted;
+            p.muted    = s.muted < 0 ? p.muted : s.muted != 0;
             p.attendee = std::move(s.attendee);
             if (!s.externalUser.empty())
                 p.user = attendeeUser(s.externalUser);
         }
+        for (Person &p : _people)
+            p.talking &= !p.muted;
         changed();
         break;
     }
     case chime::Type::AudioMetadata: {
-        bool any = false;
+        // A frame with volumes leaves out whoever is silent.
+        bool any     = false;
+        bool volumes = false;
         for (const chime::AudioLevel &l : f.levels)
-            for (Person &p : _people) {
-                if (p.stream != l.id)
-                    continue;
-                const bool muted = l.muted < 0 ? p.muted : l.muted != 0;
-                const bool talking =
-                    !muted && (l.volume < 0 ? p.talking : l.volume < kTalkingVolume);
-                any |= muted != p.muted || talking != p.talking;
-                p.muted   = muted;
-                p.talking = talking;
-            }
+            volumes |= l.volume >= 0;
+        for (Person &p : _people) {
+            int volume = volumes ? kSilence : -1;
+            for (const chime::AudioLevel &l : f.levels)
+                if (l.id == p.stream) {
+                    volume = l.volume >= 0 ? l.volume : volume;
+                    if (l.muted >= 0 && p.muted != (l.muted != 0)) {
+                        p.muted = l.muted != 0;
+                        any     = true;
+                    }
+                }
+            const bool talking = !p.muted && (volume < 0 ? p.talking : volume < kTalkingVolume);
+            any |= talking != p.talking;
+            p.talking = talking;
+        }
         if (any)
             changed();
         break;

@@ -135,10 +135,15 @@ class Handler(socketserver.StreamRequestHandler):
             s = parse(m[6])
             log(path, 'subscribe %s host=%s muted=%d' % (s[4].decode().strip(), s[5].decode(), s[7]))
             self.frame(4, f(7, f(3, 'v=0 the answer')))
-            self.frame(18, f(19, self.person(1, 'U1') + self.person(2, 'U2')))
+            who = os.environ.get('FAKE_HUDDLE_USERS', 'U1,U2').split(',')
+            self.frame(18, f(19, b''.join(self.person(i + 1, u, i == 3) for i, u in enumerate(who))))
+            if len(who) > 2:  # the demo: the second talks
+                self.frame(17, f(18, f(1, f(1, 2) + f(2, 20))))
             threading.Thread(target=self.play, args=(mode,), daemon=True).start()
         elif kind == 16:
-            log(path, 'mute %d' % parse(m[17])[1])
+            on = parse(m[17])[1]
+            log(path, 'mute %d' % on)
+            self.frame(18, f(19, f(1, f(1, 1) + f(3, on))))  # the stream's number alone, as Chime does
         elif kind == 19:
             p = parse(m[20])
             log(path, 'ping' if p[1] == 1 else 'pong %d' % p[2])
@@ -159,7 +164,9 @@ class Handler(socketserver.StreamRequestHandler):
                 self.frame(19, f(20, f(1, 1) + f(2, 7)))
                 self.frame(17, f(18, f(1, f(1, 2) + f(2, 20))))
                 time.sleep(.15)
-                self.frame(17, f(18, f(1, f(1, 2) + f(2, 127) + f(3, 1))))
+                self.frame(17, f(18, f(1, f(1, 1) + f(2, 90))))  # who is left out is silent
+                time.sleep(.15)
+                self.frame(18, f(19, f(1, f(1, 2) + f(3, 1))))
                 time.sleep(.15)
                 self.frame(18, f(19, f(1, f(1, 2))))
         except OSError:
