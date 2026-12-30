@@ -47,4 +47,5 @@ I=webrtc/include
     "$ROOT/src/huddle/main.cpp" -o "$ROOT/dist/msga-huddle.new" \
     -fuse-ld=lld -Wl,--gc-sections -Wl,-s -nostdlib++ webrtc/lib/libwebrtc.a -lpthread -ldl -lm -lrt
 mv "$ROOT/dist/msga-huddle.new" "$ROOT/dist/msga-huddle"
+python3 -I "$ROOT/tests/support/check_huddle_helper.py" "$ROOT/dist/msga-huddle"
 ls -l "$ROOT/dist/msga-huddle"

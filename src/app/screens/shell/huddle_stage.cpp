@@ -17,6 +17,7 @@ namespace shell {
 namespace {
 // Dark in every theme, as video is watched.
 constexpr gfx::Color kBack = 0xFF1A1D21, kTile = 0xFF2C2F34, kChip = 0xB0000000;
+constexpr float      kEdge = 6, kTopH = 36;
 constexpr float      kGap = 8, kBarH = 68, kStripW = 200;
 } // namespace
 
@@ -120,9 +121,50 @@ private:
     bool _red = false;
 };
 
+// A button of the title strip.
+class HuddleStage::Chrome final : public Clickable {
+public:
+    Chrome(Icon icon, std::string name, bool danger) : _icon(icon), _danger(danger) {
+        setRole(Role::Button);
+        setFocusable(false);
+        setTooltip(std::move(name));
+    }
+    std::string accessibleName() const override { return _tooltip; }
+    void        paint(gfx::Painter &p) override {
+        if (hovered() || pressed())
+            p.fillRect(bounds(), _danger ? color(C::Danger) : 0xFF3A3D43);
+        gfx::drawIcon(
+            p, _icon, {(width() - 12) / 2, (height() - 12) / 2, 12, 12}, color(C::AccentText)
+        );
+    }
+
+private:
+    Icon _icon;
+    bool _danger;
+};
+
 HuddleStage::HuddleStage(Avatars &avatars) : _avatars(avatars) {
     style().dir = Dir::None;
-    _status     = add<Label>("", Font::Small, C::AccentText);
+#ifndef __APPLE__
+    _top = kTopH;
+#endif
+    _title = add<Label>("", Font::SmallSemibold, C::AccentText);
+    _title->setMaxLines(1);
+    _title->setHitTransparent(true);
+    _max          = add<Chrome>(Icon::WcMaximize, tr("Maximize"), false);
+    _max->onClick = [this] {
+        if (onMaximize)
+            onMaximize();
+    };
+    _close          = add<Chrome>(Icon::WcClose, tr("Close"), true);
+    _close->onClick = [this] {
+        if (onClose)
+            onClose();
+    };
+    for (View *v :
+         {static_cast<View *>(_title), static_cast<View *>(_max), static_cast<View *>(_close)})
+        v->setVisible(_top > 0);
+    _status = add<Label>("", Font::Small, C::AccentText);
     _status->setMaxLines(1);
     _bar = add<View>();
     _bar->style().row().spacing(14).items(Align::Center).justifyContent(Justify::Center);
@@ -186,8 +228,42 @@ RectF HuddleStage::tileRect(size_t i) const {
     return i < _tiles.size() ? _tiles[i]->frame() : RectF{};
 }
 
+void HuddleStage::setTitle(std::string title) {
+    _title->setText(std::move(title));
+    invalidateLayout();
+}
+
+plat::HitArea HuddleStage::hitArea(plat::Point p) const {
+    using H = plat::HitArea;
+    if (_top <= 0 || !window())
+        return H::Client;
+    const PointF at{float(p.x), float(p.y)};
+    if (_close->windowRect().contains(at) || _max->windowRect().contains(at))
+        return H::Client;
+    if (!window()->native().isMaximized() && !window()->native().isFullscreen()) {
+        const bool l = at.x < kEdge, r = at.x >= width() - kEdge;
+        const bool t = at.y < kEdge, b = at.y >= height() - kEdge;
+        if (t || b) {
+            if (l)
+                return t ? H::ResizeTopLeft : H::ResizeBottomLeft;
+            if (r)
+                return t ? H::ResizeTopRight : H::ResizeBottomRight;
+            return t ? H::ResizeTop : H::ResizeBottom;
+        }
+        if (l || r)
+            return l ? H::ResizeLeft : H::ResizeRight;
+    }
+    return at.y < _top ? H::Caption : H::Client;
+}
+
 void HuddleStage::layout() {
-    const float w = width() - 2 * kGap, h = height() - kBarH - kGap;
+    _close->setFrame({width() - 44, 0, 44, _top});
+    _max->setFrame({width() - 88, 0, 44, _top});
+    const SizeF ts = _title->measure(kInf, kInf);
+    _title->setFrame({16, (_top - ts.h) / 2, std::min(ts.w, std::max(width() - 120, 1.f)), ts.h});
+    // The tiles' box, under the strip.
+    const float top = _top > 0 ? _top - kGap : 0;
+    const float w = width() - 2 * kGap, h = height() - kBarH - kGap - top;
     _bar->setFrame({0, height() - kBarH, width(), kBarH});
     const SizeF s = _status->measure(kInf, kInf);
     _status->setFrame({16, height() - kBarH + (kBarH - s.h) / 2, std::min(s.w, width() / 3), s.h});
@@ -224,17 +300,17 @@ void HuddleStage::layout() {
     for (Tile *t : _tiles)
         (t->who.screen ? screens : faces).push_back(t);
     if (screens.empty()) {
-        grid(faces, {kGap, kGap, w, h - kGap});
+        grid(faces, {kGap, top + kGap, w, h - kGap});
     } else {
         const float each = (h - kGap - kGap * float(screens.size() - 1)) / float(screens.size());
         for (size_t i = 0; i < screens.size(); ++i)
             screens[i]->setFrame(
                 {kGap,
-                 kGap + float(i) * (each + kGap),
+                 top + kGap + float(i) * (each + kGap),
                  std::max(w - kStripW - kGap, 1.f),
                  std::max(each, 1.f)}
             );
-        grid(faces, {kGap + w - kStripW, kGap, kStripW, h - kGap});
+        grid(faces, {kGap + w - kStripW, top + kGap, kStripW, h - kGap});
     }
     const float scale = window() ? window()->scale() : 1;
     if (onSize)

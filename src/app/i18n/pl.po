@@ -1160,7 +1160,7 @@ msgstr "Otwórz w przeglądarce"
 msgid "More actions"
 msgstr "Więcej działań"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/session_status_dialog.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/huddle_stage.cpp src/app/screens/shell/session_status_dialog.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
 msgid "Close"
 msgstr "Zamknij"
 
@@ -3858,6 +3858,10 @@ msgstr ""
 msgid "%1's screen"
 msgstr ""
 
+#: src/app/screens/shell/huddle_stage.cpp src/app/screens/shell/shell.cpp
+msgid "Maximize"
+msgstr "Maksymalizuj"
+
 #: src/app/screens/shell/message_search.cpp
 msgid "Unknown channel"
 msgstr "Nieznany kanał"
@@ -4181,10 +4185,6 @@ msgstr "Przypnij okno na wierzchu"
 #: src/app/screens/shell/shell.cpp
 msgid "Minimize"
 msgstr "Minimalizuj"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Maximize"
-msgstr "Maksymalizuj"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Unpin window"

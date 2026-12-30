@@ -318,9 +318,12 @@ void Shell::openHuddleWindow(bool front) {
         return;
     }
     plat::WindowDesc d;
-    d.title            = str::concat({tr("Huddle"), " · ", _huddlePanel->look().title});
-    d.size             = {900, 600};
-    d.minSize          = {420, 320};
+    d.title   = str::concat({tr("Huddle"), " · ", _huddlePanel->look().title});
+    d.size    = {900, 600};
+    d.minSize = {420, 320};
+#ifndef __APPLE__
+    d.decorations = plat::Decorations::Custom;
+#endif
     h.window           = std::make_unique<ui::Window>(d);
     ui::Window &w      = *h.window;
     w.onCloseRequested = [this] {
@@ -333,6 +336,15 @@ void Shell::openHuddleWindow(bool front) {
     w.root().style().row();
     h.stage = w.root().add<HuddleStage>(_avatars);
     h.stage->style().flex(1);
+    h.stage->setTitle(d.title);
+    h.stage->onClose    = [this] { _huddles->window->onCloseRequested(); };
+    h.stage->onMaximize = [this] {
+        plat::Window &n = _huddles->window->native();
+        n.setMaximized(!n.isMaximized());
+    };
+    w.native().setHitTest([this](plat::Point p) {
+        return _huddles->stage ? _huddles->stage->hitArea(p) : plat::HitArea::Client;
+    });
     h.stage->onMute   = _huddlePanel->onMute;
     h.stage->onCamera = [this] {
         if (_huddles->call)
@@ -356,6 +368,8 @@ void Shell::openHuddleWindow(bool front) {
 void Shell::closeHuddleWindow() {
     Huddles &h = *_huddles;
     h.stage    = nullptr;
+    if (h.window)
+        h.window->native().setHitTest(nullptr);
     h.window.reset();
     if (h.call)
         h.call->setWatching(false); // nobody looks: nothing is fetched

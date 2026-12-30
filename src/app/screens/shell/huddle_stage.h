@@ -41,7 +41,11 @@ public:
     bool        hasPicture(int slot) const;
     ui::RectF   tileRect(size_t i) const;
 
-    prim::Fn<void()>                       onMute, onCamera, onLeave;
+    prim::Fn<void()>                       onMute, onCamera, onLeave, onClose, onMaximize;
+    // The strip on top with the title, maximize and close: ours to draw, as
+    // GNOME gives a window none.
+    void                                   setTitle(std::string title);
+    plat::HitArea                          hitArea(plat::Point p) const; // the window's
     // The most a slot can show, in device pixels, whenever that changes.
     prim::Fn<void(int slot, int w, int h)> onSize;
 
@@ -51,10 +55,13 @@ public:
 private:
     class Tile;
     class Round;
+    class Chrome;
     Avatars            &_avatars;
     Look                _look;
     std::vector<Tile *> _tiles;
-    ui::Label          *_status;
+    ui::Label          *_status, *_title;
+    Chrome             *_max, *_close;
+    float               _top = 0; // the strip's height; 0 = the OS has a title bar
     ui::View           *_bar;
     Round              *_mute, *_camera, *_leave;
 };

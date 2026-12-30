@@ -7753,7 +7753,17 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
             CHECK(until([&] { return stage.look().people.size() == 2 && stage.look().muted; }));
             CHECK(std::abs(stage.tileRect(0).w - stage.tileRect(1).w) < 1);
         }
-        w.sh->huddleWindow()->onCloseRequested();
+        {
+            const auto &stage = *w.sh->huddleStage();
+            using H           = plat::HitArea;
+            const double r = stage.width(), b = stage.height();
+            CHECK(stage.hitArea({r / 2, 20}) == H::Caption); // drags the window
+            CHECK(stage.hitArea({r - 20, 20}) == H::Client); // its close button
+            CHECK(stage.hitArea({r / 2, b / 2}) == H::Client);
+            CHECK(stage.hitArea({r - 2, b - 2}) == H::ResizeBottomRight);
+            CHECK(stage.tileRect(0).y >= 36);
+        }
+        w.sh->huddleStage()->onClose();
         pump();
         CHECK(!w.sh->huddleStage() && w.sh->huddleCall()); // the call goes on
         panel.onWindow();

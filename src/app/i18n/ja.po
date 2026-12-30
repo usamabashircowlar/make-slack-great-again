@@ -1144,7 +1144,7 @@ msgstr "ブラウザで開く"
 msgid "More actions"
 msgstr "その他の操作"
 
-#: src/app/screens/messages/message_list.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/session_status_dialog.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
+#: src/app/screens/messages/message_list.cpp src/app/screens/settings/settings_dialog.cpp src/app/screens/shell/canvas_viewer.cpp src/app/screens/shell/composer.cpp src/app/screens/shell/huddle_stage.cpp src/app/screens/shell/session_status_dialog.cpp src/app/screens/shell/shell.cpp src/app/screens/shell/workflow_form.cpp
 msgid "Close"
 msgstr "閉じる"
 
@@ -3822,6 +3822,10 @@ msgstr ""
 msgid "%1's screen"
 msgstr ""
 
+#: src/app/screens/shell/huddle_stage.cpp src/app/screens/shell/shell.cpp
+msgid "Maximize"
+msgstr "最大化"
+
 #: src/app/screens/shell/message_search.cpp
 msgid "Unknown channel"
 msgstr "不明なチャンネル"
@@ -4145,10 +4149,6 @@ msgstr "ウィンドウを最前面に固定"
 #: src/app/screens/shell/shell.cpp
 msgid "Minimize"
 msgstr "最小化"
-
-#: src/app/screens/shell/shell.cpp
-msgid "Maximize"
-msgstr "最大化"
 
 #: src/app/screens/shell/shell.cpp
 msgid "Unpin window"

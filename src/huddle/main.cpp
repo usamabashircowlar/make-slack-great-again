@@ -248,6 +248,26 @@ public:
             s->ScaleFrom(*b);
             b = s;
         }
+        if (_mirror) { // into another picture: in place it would mirror its own half
+            auto m = I420Buffer::Create(w, h);
+            libyuv::I420Mirror(
+                b->DataY(),
+                b->StrideY(),
+                b->DataU(),
+                b->StrideU(),
+                b->DataV(),
+                b->StrideV(),
+                m->MutableDataY(),
+                m->StrideY(),
+                m->MutableDataU(),
+                m->StrideU(),
+                m->MutableDataV(),
+                m->StrideV(),
+                w,
+                h
+            );
+            b = m;
+        }
         auto *out = reinterpret_cast<uint8_t *>(_pixels);
         libyuv::I420ToARGB(
             b->DataY(),
@@ -261,8 +281,7 @@ public:
             w,
             h
         );
-        if (_mirror)
-            libyuv::ARGBMirror(out, w * 4, out, w * 4, w, h);
+
         say("frame " + std::to_string(_index) + " " + std::to_string(w) + " " + std::to_string(h));
     }
 
@@ -371,10 +390,13 @@ private:
         for (int y = 0; y < kH; ++y)
             for (int x = 0; x < kW; ++x)
                 b->MutableDataY()[y * b->StrideY() + x] = uint8_t(60 + (x + n * 4) % kW / 5);
+        for (int y = 0; y < 80; ++y) // a white corner, top left: which way round it is
+            std::memset(b->MutableDataY() + y * b->StrideY(), 235, 80);
         for (int y = 0; y < kH / 2; ++y)
             for (int x = 0; x < kW / 2; ++x) {
-                b->MutableDataU()[y * b->StrideU() + x] = uint8_t(y < kH / 4 ? 90 : 170);
-                b->MutableDataV()[y * b->StrideV() + x] = uint8_t(x < kW / 4 ? 90 : 170);
+                const bool corner                       = x < 40 && y < 40;
+                b->MutableDataU()[y * b->StrideU() + x] = corner ? 128 : y < kH / 4 ? 90 : 170;
+                b->MutableDataV()[y * b->StrideV() + x] = corner ? 128 : x < kW / 4 ? 90 : 170;
             }
         OnFrame(
             VideoFrame::Builder().set_video_frame_buffer(b).set_timestamp_us(TimeMicros()).build()
