@@ -7749,6 +7749,14 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
             panel.onCamera();
             CHECK(until([&] { return stage.hasPicture(0); }));
             CHECK(stage.look().camera && panel.look().camera);
+            panel.onShare(); // mine: beside the faces, not over theirs
+            CHECK(until([&] { return stage.look().people.size() == 4; }));
+            CHECK(until([&] { return stage.hasPicture(stage.look().people[3].slot); }));
+            CHECK(stage.look().people[3].own && stage.look().sharing && panel.look().sharing);
+            CHECK(stage.tileRect(0).w > 2 * stage.tileRect(3).w);
+            CHECK(panel.look().status.ends_with("Sharing your screen"));
+            stage.onShare();
+            CHECK(stage.look().people.size() == 3 && !panel.look().sharing);
             stage.onMute(); // the fake's screen ends
             CHECK(until([&] { return stage.look().people.size() == 2 && stage.look().muted; }));
             CHECK(std::abs(stage.tileRect(0).w - stage.tileRect(1).w) < 1);

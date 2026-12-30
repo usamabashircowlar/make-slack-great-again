@@ -68,6 +68,8 @@ enum class Icon : uint16_t {
     MicOff,
     MicStop,
     Mic,
+    MonitorUp,
+    MonitorX,
     MoreHorizontal,
     PanelLeft,
     Paperclip,
@@ -108,15 +110,15 @@ enum class Icon : uint16_t {
     Tray,
     Logo,
 };
-constexpr int kIconCount = 100;
+constexpr int kIconCount = 102;
 
 // Path data for drawIcon() (format: src/tools/icons.py).
 namespace iconData {
 constexpr int kUnit = 32; // quanta per viewBox unit
 constexpr int kDefaultSize = 768; // viewBox side when the blob says 0
 constexpr int kDefaultStroke = 64; // stroke width when flags has 8
-extern const uint8_t  kData[8739];
-extern const uint16_t kOffsets[101];
+extern const uint8_t  kData[8921];
+extern const uint16_t kOffsets[103];
 } // namespace iconData
 
 } // namespace gfx

@@ -192,6 +192,44 @@ TEST("call: cameras and a shared screen are watched when asked for") {
     CHECK(call.state() == State::Live);
 }
 
+TEST("call: a screen is shared beside me, once something was picked") {
+    Chime &c = chime();
+    {
+        Call     share(app(), quick());
+        uint32_t colour = 0;
+        share.onPicture = [&](int slot, const uint32_t *px, int, int) {
+            colour = slot ? 0 : px[0];
+        };
+        share.share(seat(c, "/quiet"), FAKE_CHIME_SCRIPT);
+        CHECK(share.state() == State::Joining);
+        CHECK(pumpUntil([&] { return c.has("engine screen"); }));
+        CHECK(!c.has("open")); // nothing goes out before the choice
+        REQUIRE(pumpUntil([&] { return share.state() == State::Live; }));
+        CHECK(c.has("engine-start --silent")); // no second microphone, no echo
+        CHECK(c.has("_aws_wt_session, secret-token#content"));
+        CHECK(c.has("muted=1"));
+        CHECK(colour == 0xFF11AA44);
+        CHECK(c.count("engine-start") == 1);
+        share.leave();
+        CHECK(pumpUntil([&] { return c.has("engine-end") && c.has("\nleave"); }));
+    }
+    struct Row {
+        const char *how, *path, *error;
+    };
+    for (const Row &r :
+         {Row{"cancelled", "/quiet", ""},
+          Row{"ended", "/quiet", ""},
+          Row{"PipeWire is missing", "/quiet", "screen"},
+          Row{"", "/drop", "share"}}) { // no picker out of the blue
+        ::setenv("FAKE_SCREEN", r.how, 1);
+        Call share(app(), quick());
+        share.share(seat(c, r.path), FAKE_CHIME_SCRIPT);
+        REQUIRE(pumpUntil([&] { return share.state() == State::Ended; }));
+        CHECK_STR(share.error(), r.error);
+    }
+    ::unsetenv("FAKE_SCREEN");
+}
+
 TEST("slack: the seat comes from rooms.join, and goes back") {
     REQUIRE(!fakeslack::server().empty());
     fakeslack::ctl("POST", "/_ctl/reset");

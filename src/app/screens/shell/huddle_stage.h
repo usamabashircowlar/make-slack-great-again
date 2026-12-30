@@ -22,11 +22,12 @@ public:
         int         slot    = -1; // their pictures'; -1 = no camera on
         bool        talking = false, muted = false;
         bool        screen                           = false; // a shared screen, not a face
+        bool        own                              = false; // …mine: shown small, for me to check
         bool        operator==(const Person &) const = default;
     };
     struct Look {
         std::vector<Person> people;
-        bool                muted = false, camera = false;
+        bool                muted = false, camera = false, sharing = false;
         std::string         status;
         bool                operator==(const Look &) const = default;
     };
@@ -41,7 +42,7 @@ public:
     bool        hasPicture(int slot) const;
     ui::RectF   tileRect(size_t i) const;
 
-    prim::Fn<void()>                       onMute, onCamera, onLeave, onClose, onMaximize;
+    prim::Fn<void()>                       onMute, onCamera, onShare, onLeave, onClose, onMaximize;
     // The strip on top with the title, maximize and close: ours to draw, as
     // GNOME gives a window none.
     void                                   setTitle(std::string title);
@@ -63,7 +64,7 @@ private:
     Chrome             *_max, *_close;
     float               _top = 0; // the strip's height; 0 = the OS has a title bar
     ui::View           *_bar;
-    Round              *_mute, *_camera, *_leave;
+    Round              *_mute, *_camera, *_share, *_leave;
 };
 
 } // namespace shell

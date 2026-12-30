@@ -18,6 +18,10 @@ struct Shell::Huddles {
         bool        operator==(const Where &) const = default;
     };
     std::unique_ptr<huddle::Call> call; // null: in none
+    // The screen I share into it: null while I don't. Its picture is the
+    // window's slot kOwnScreen.
+    std::unique_ptr<huddle::Call> share;
+    static constexpr int          kOwnScreen = 100;
     Where                         at;
     model::Backend::HuddleSeat    seat;
     std::string                   notice; // why the last one ended, for a while

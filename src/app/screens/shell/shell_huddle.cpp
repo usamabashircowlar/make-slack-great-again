@@ -52,6 +52,10 @@ std::string endedText(const std::string &error) {
         return tr("The connection to the huddle was lost.");
     if (error == "connect")
         return tr("Couldn't connect to the huddle.");
+    if (error == "share")
+        return tr("Your screen is no longer shared: the connection was lost.");
+    if (error == "screen")
+        return tr("Your screen couldn't be shared: the desktop's screen picker didn't answer.");
     return error; // the service's words
 }
 
@@ -69,6 +73,7 @@ void Shell::buildHuddles() {
         if (_huddles->call)
             setHuddleCamera(!_huddles->call->cameraOn());
     };
+    _huddlePanel->onShare   = [this] { shareScreen(!_huddles->share); };
     _huddlePanel->onWindow  = [this] { openHuddleWindow(true); };
     _huddlePanel->onDevices = [this](ui::RectF at) { showHuddleDevices(at); };
     _huddlePanel->onTitle   = [this] {
@@ -191,6 +196,7 @@ void Shell::leaveHuddle() {
     Huddles &h = *_huddles;
     if (!h.call)
         return;
+    shareScreen(false);
     closeHuddleWindow();
     h.call->onChanged = nullptr;
     h.call->onPicture = nullptr;
@@ -219,6 +225,12 @@ void Shell::huddleSoon() {
         if (alive.expired())
             return;
         _huddles->refreshing = false;
+        if (_huddles->share && _huddles->share->state() == huddle::Call::State::Ended) {
+            const std::string why = endedText(_huddles->share->error());
+            shareScreen(false);
+            if (!why.empty())
+                showError(why);
+        }
         if (_huddles->call && _huddles->call->state() == huddle::Call::State::Ended)
             leaveHuddle();
         else
@@ -251,6 +263,7 @@ void Shell::refreshHuddle() {
     look.kind                = Look::Kind::Call;
     look.muted               = call.muted();
     look.camera              = call.cameraOn();
+    look.sharing             = h.share != nullptr;
     switch (call.state()) {
     case State::Joining:
     case State::Connecting:
@@ -287,6 +300,8 @@ void Shell::refreshHuddle() {
                 add(p, mine);
     if (call.state() == State::Live && look.people.size() == 1)
         look.status = str::concat({look.status, " · ", tr("Waiting for others to join")});
+    if (h.share && h.share->state() == State::Live)
+        look.status += " · " + std::string(tr("Sharing your screen"));
     _huddlePanel->show(std::move(look));
     // Somebody shows something: the window comes up by itself, once.
     if (!call.videos().empty() && !h.opened)
@@ -305,6 +320,31 @@ void Shell::setHuddleCamera(bool on, int number) {
     _huddles->call->setCamera(on, number);
     if (on)
         openHuddleWindow(true); // to see oneself
+}
+
+void Shell::shareScreen(bool on) {
+    Huddles &h = *_huddles;
+    if (!on) {
+        if (!h.share)
+            return;
+        h.share->onChanged = nullptr;
+        h.share->onPicture = nullptr;
+        h.share->leave();
+        h.share.reset();
+        return refreshHuddle();
+    }
+    if (h.share || !h.call || h.call->state() != huddle::Call::State::Live)
+        return;
+    h.share            = std::make_unique<huddle::Call>(_ctx.app.platform());
+    h.share->onChanged = [this] { huddleSoon(); };
+    h.share->onPicture = [this](int slot, const uint32_t *px, int w, int ht) {
+        if (_huddles->stage && slot == 0)
+            _huddles->stage->picture(Huddles::kOwnScreen, px, w, ht);
+    };
+    h.share->setSize(0, 480, 270);
+    const huddle::Seat &seat = h.call->seat();
+    h.share->share(seat, huddle::Engine::find());
+    refreshHuddle();
 }
 
 void Shell::openHuddleWindow(bool front) {
@@ -350,6 +390,7 @@ void Shell::openHuddleWindow(bool front) {
         if (_huddles->call)
             setHuddleCamera(!_huddles->call->cameraOn());
     };
+    h.stage->onShare = _huddlePanel->onShare;
     h.stage->onLeave = [this] {
         _ctx.app.platform().post([this, alive = std::weak_ptr<int>(_huddles->alive)] {
             if (!alive.expired())
@@ -357,8 +398,12 @@ void Shell::openHuddleWindow(bool front) {
         });
     };
     h.stage->onSize = [this](int slot, int pw, int ph) {
-        if (_huddles->call)
+        if (slot == Huddles::kOwnScreen) {
+            if (_huddles->share)
+                _huddles->share->setSize(0, pw, ph);
+        } else if (_huddles->call) {
             _huddles->call->setSize(slot, pw, ph);
+        }
     };
     w.native().setDarkChrome(true);
     h.call->setWatching(true);
@@ -384,6 +429,7 @@ void Shell::refreshHuddleWindow() {
     HuddleStage::Look   look;
     look.muted        = call.muted();
     look.camera       = call.cameraOn();
+    look.sharing      = h.share != nullptr;
     look.status       = _huddlePanel->look().status;
     const auto person = [&](const std::string &user) {
         HuddleStage::Person  p;
@@ -415,6 +461,12 @@ void Shell::refreshHuddleWindow() {
                     p.slot = v.slot;
             look.people.push_back(std::move(p));
         }
+    if (h.share && h.share->state() == huddle::Call::State::Live) {
+        HuddleStage::Person p;
+        p.slot   = Huddles::kOwnScreen;
+        p.screen = p.own = true;
+        look.people.push_back(std::move(p));
+    }
     h.stage->show(std::move(look));
 }
 

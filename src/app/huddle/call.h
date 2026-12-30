@@ -68,6 +68,13 @@ public:
     Call &operator=(const Call &) = delete;
 
     void connect(Seat seat, std::string helper);
+    // Instead of connect(): shares a screen into the meeting I have `seat` in,
+    // as a second participant beside me (that is how Chime does it). The
+    // desktop's picker comes first (Joining); nothing is sent before a choice.
+    // Ends without an error when it is cancelled or stopped from the desktop,
+    // and rather than connecting again when the line drops: the picker would
+    // come back unasked.
+    void share(Seat seat, std::string helper);
     void fail(std::string error); // no seat to be had
     void leave();
 
@@ -88,7 +95,7 @@ public:
     const Seat &seat() const { return _seat; }
 
     // My camera: number as in cameras(), -1 = the first.
-    void                       setCamera(bool on, int number = -1);
+    void                       setCamera(bool on, int number = -1); // slot 0's picture
     bool                       cameraOn() const { return _camera; }
     int                        cameraNumber() const { return _cameraNumber; }
     const std::string         &cameraError() const { return _cameraError; } // why it went off
@@ -100,7 +107,8 @@ public:
     // The most a slot's picture will be shown at, in pixels.
     void                       setSize(int slot, int w, int h);
 
-    prim::Fn<void()>                                               onChanged;
+    bool             ownScreen = false; // list the screen I share too (tests)
+    prim::Fn<void()> onChanged;
     // A new picture of w x h pixels, rows packed; only valid during the call.
     prim::Fn<void(int slot, const uint32_t *pixels, int w, int h)> onPicture;
 
@@ -108,6 +116,7 @@ private:
     void changed();
     void setState(State s);
     void end(std::string error);
+    void begin();
     void attempt();
     void drop(); // signaling and media, for another attempt
     void retry(const char *why);
@@ -136,10 +145,10 @@ private:
     std::string                                  _cameraError, _watched;
     chime::Camera                                _allocated;
     std::unordered_map<int, std::pair<int, int>> _sizes;
-    bool                                         _camera = false, _watching = false;
-    int                                          _cameraNumber = -1;
-    int                                          _mic = -1, _speaker = -1;
-    bool                                         _muted = false, _talking = false, _stale = false;
+    bool          _camera = false, _watching = false, _share = false, _media = false;
+    int           _cameraNumber = -1;
+    int           _mic = -1, _speaker = -1;
+    bool          _muted = false, _talking = false, _stale = false;
     int64_t       _heardAt = 0, _troubleSince = 0, _attemptAt = 0, _liveSince = 0;
     uint32_t      _pings     = 0;
     int           _tries     = 0;

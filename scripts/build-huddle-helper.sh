@@ -7,7 +7,8 @@
 # of the very commits it was built from. Needs glibc and, at run time,
 # PulseAudio or PipeWire's stand-in for it. x86_64 Linux.
 #
-# Usage: scripts/build-huddle-helper.sh      (needs clang++, lld, curl, git;
+# Usage: scripts/build-huddle-helper.sh      (needs clang++, lld, curl, git,
+#        libpipewire-0.3-dev and libdbus-1-dev;
 #        CACHE=<dir> keeps the 109 MB download, default build-huddle/)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -44,8 +45,9 @@ I=webrtc/include
     -I$I -I$I/third_party/abseil-cpp -I$I/third_party/libyuv/include \
     -DWEBRTC_POSIX -DWEBRTC_LINUX -DNDEBUG \
     -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -Wno-everything \
-    "$ROOT/src/huddle/main.cpp" -o "$ROOT/dist/msga-huddle.new" \
-    -fuse-ld=lld -Wl,--gc-sections -Wl,-s -nostdlib++ webrtc/lib/libwebrtc.a -lpthread -ldl -lm -lrt
+    $(pkg-config --cflags libpipewire-0.3 dbus-1) \
+    "$ROOT/src/huddle/main.cpp" "$ROOT/src/huddle/screen.cpp" -o "$ROOT/dist/msga-huddle.new" \
+    -fuse-ld=lld -Wl,--gc-sections -Wl,-s -nostdlib++ webrtc/lib/libwebrtc.a -ldbus-1 -lpthread -ldl -lm -lrt
 mv "$ROOT/dist/msga-huddle.new" "$ROOT/dist/msga-huddle"
 python3 -I "$ROOT/tests/support/check_huddle_helper.py" "$ROOT/dist/msga-huddle"
 ls -l "$ROOT/dist/msga-huddle"

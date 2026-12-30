@@ -28,7 +28,7 @@ public:
         enum class Kind : uint8_t { None, Call, Invite } kind = Kind::None;
         std::string         title, status;
         bool                trouble = false; // the status is a warning
-        bool                muted = false, camera = false;
+        bool                muted = false, camera = false, sharing = false;
         std::vector<Person> people;
         bool                operator==(const Look &) const = default;
     };
@@ -38,7 +38,7 @@ public:
     void        show(Look look); // None hides it
     const Look &look() const { return _look; }
 
-    prim::Fn<void()> onTitle, onMute, onLeave, onJoin, onDismiss, onCamera, onWindow;
+    prim::Fn<void()> onTitle, onMute, onLeave, onJoin, onDismiss, onCamera, onShare, onWindow;
     prim::Fn<void(ui::RectF anchor)> onDevices;
 
 private:
@@ -51,7 +51,8 @@ private:
     Look          _look;
     ui::IconView *_icon;
     ui::Label    *_title, *_status, *_more;
-    GlyphButton  *_camera, *_window, *_devices;
+    GlyphButton  *_camera, *_share, *_window, *_devices;
+    ui::View     *_tools;
     ui::View     *_faces;
     Pill         *_mute, *_leave, *_join, *_dismiss;
     Face         *_face[kFaces];

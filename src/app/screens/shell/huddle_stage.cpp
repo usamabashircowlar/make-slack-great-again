@@ -35,7 +35,11 @@ public:
         if (p.slot != who.slot)
             _bmp = {}; // someone else's last picture
         who = p;
-        _name->setText(p.screen ? i18n::arg(tr("%1's screen"), p.name) : p.name);
+        _name->setText(
+            p.own      ? tr("You're sharing your screen")
+            : p.screen ? i18n::arg(tr("%1's screen"), p.name)
+                       : p.name
+        );
         _avatar->setBitmap(avatars.get(p.avatar, 72));
         _avatar->setInitial(p.name);
         _avatar->setVisible(_bmp.empty());
@@ -178,6 +182,7 @@ HuddleStage::HuddleStage(Avatars &avatars) : _avatars(avatars) {
     };
     _mute   = round(Icon::Mic, tr("Mute"), onMute);
     _camera = round(Icon::VideoOff, tr("Turn camera on"), onCamera);
+    _share  = round(Icon::MonitorUp, tr("Share your screen"), onShare);
     _leave  = round(Icon::LogOut, tr("Leave"), onLeave);
     _leave->set(Icon::LogOut, tr("Leave"), true);
 }
@@ -197,6 +202,11 @@ void HuddleStage::show(Look look) {
         _look.camera ? Icon::Video : Icon::VideoOff,
         _look.camera ? tr("Turn camera off") : tr("Turn camera on"),
         false
+    );
+    _share->set(
+        _look.sharing ? Icon::MonitorX : Icon::MonitorUp,
+        _look.sharing ? tr("Stop sharing") : tr("Share your screen"),
+        _look.sharing
     );
     if (people) {
         while (_tiles.size() > _look.people.size()) {
@@ -298,7 +308,7 @@ void HuddleStage::layout() {
     };
     std::vector<Tile *> faces, screens;
     for (Tile *t : _tiles)
-        (t->who.screen ? screens : faces).push_back(t);
+        (t->who.screen && !t->who.own ? screens : faces).push_back(t);
     if (screens.empty()) {
         grid(faces, {kGap, top + kGap, w, h - kGap});
     } else {

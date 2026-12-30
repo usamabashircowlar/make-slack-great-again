@@ -110,21 +110,23 @@ HuddlePanel::HuddlePanel(Avatars &avatars) : _avatars(avatars) {
     _status = names->add<Label>("", Font::Small, C::SidebarTextMuted);
     _status->setMaxLines(2);
     _status->setHitTransparent(true);
-    _camera =
-        head->add<GlyphButton>(Icon::VideoOff, 24, 14, C::SidebarTextMuted, tr("Turn camera on"));
-    _camera->onClick = [this] {
-        if (onCamera)
-            onCamera();
+
+    _tools = add<View>();
+    _tools->style().row().spacing(6).items(Align::Center);
+    const auto tool = [&](Icon i, std::string tip, prim::Fn<void()> &fn) {
+        auto *b    = _tools->add<GlyphButton>(i, 28, 16, C::SidebarTextMuted, std::move(tip));
+        b->onClick = [&fn] {
+            if (fn)
+                fn();
+        };
+        return b;
     };
-    _window = head->add<GlyphButton>(
-        Icon::Maximize2, 24, 14, C::SidebarTextMuted, tr("Open the huddle window")
-    );
-    _window->onClick = [this] {
-        if (onWindow)
-            onWindow();
-    };
-    _devices = head->add<GlyphButton>(
-        Icon::Settings2, 24, 14, C::SidebarTextMuted, tr("Microphone, speakers and camera")
+    _camera = tool(Icon::VideoOff, tr("Turn camera on"), onCamera);
+    _share  = tool(Icon::MonitorUp, tr("Share your screen"), onShare);
+    _window = tool(Icon::Maximize2, tr("Open the huddle window"), onWindow);
+    _tools->add<View>()->style().flex(1);
+    _devices = _tools->add<GlyphButton>(
+        Icon::Settings2, 28, 16, C::SidebarTextMuted, tr("Microphone, speakers and camera")
     );
     _devices->onClick = [this] {
         if (onDevices)
@@ -180,12 +182,15 @@ void HuddlePanel::show(Look look) {
     _status->setVisible(!_look.status.empty());
     _status->setColor(_look.trouble ? C::FormWarning : C::SidebarTextMuted);
     _mute->set(_look.muted ? Icon::MicOff : Icon::Mic, _look.muted ? tr("Unmute") : tr("Mute"));
-    _devices->setVisible(call);
-    _camera->setVisible(call);
+    _tools->setVisible(call);
+    _share->setIcon(_look.sharing ? Icon::MonitorX : Icon::MonitorUp);
+    _share->setTint(_look.sharing ? C::Online : C::SidebarTextMuted);
+    _share->setTooltip(_look.sharing ? tr("Stop sharing") : tr("Share your screen"));
+
     _camera->setIcon(_look.camera ? Icon::Video : Icon::VideoOff);
     _camera->setTint(_look.camera ? C::Online : C::SidebarTextMuted);
     _camera->setTooltip(_look.camera ? tr("Turn camera off") : tr("Turn camera on"));
-    _window->setVisible(call);
+
     _mute->setVisible(call);
     _leave->setVisible(call);
     _join->setVisible(!call);

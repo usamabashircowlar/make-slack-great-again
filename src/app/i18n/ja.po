@@ -3798,6 +3798,10 @@ msgstr "ハドルが開催中です"
 msgid "Turn camera on"
 msgstr ""
 
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
+msgid "Share your screen"
+msgstr ""
+
 #: src/app/screens/shell/huddle_panel.cpp
 msgid "Open the huddle window"
 msgstr ""
@@ -3815,7 +3819,15 @@ msgid "Dismiss"
 msgstr "閉じる"
 
 #: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
+msgid "Stop sharing"
+msgstr ""
+
+#: src/app/screens/shell/huddle_panel.cpp src/app/screens/shell/huddle_stage.cpp
 msgid "Turn camera off"
+msgstr ""
+
+#: src/app/screens/shell/huddle_stage.cpp
+msgid "You're sharing your screen"
 msgstr ""
 
 #: src/app/screens/shell/huddle_stage.cpp
@@ -4495,6 +4507,14 @@ msgstr ""
 msgid "Couldn't connect to the huddle."
 msgstr ""
 
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Your screen is no longer shared: the connection was lost."
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Your screen couldn't be shared: the desktop's screen picker didn't answer."
+msgstr ""
+
 #: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
 msgid "Started a huddle"
 msgstr "ハドルを開始しました"
@@ -4509,6 +4529,10 @@ msgstr "誰か"
 
 #: src/app/screens/shell/shell_huddle.cpp
 msgid "Waiting for others to join"
+msgstr ""
+
+#: src/app/screens/shell/shell_huddle.cpp
+msgid "Sharing your screen"
 msgstr ""
 
 #: src/app/screens/shell/shell_huddle.cpp

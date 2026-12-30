@@ -12,6 +12,9 @@
 //        mic N | speaker N    a device by its number below; -1 = the system's
 //        devices       lists them again
 //        camera N | camera off    sends that camera's picture (-1 = the first)
+//        screen        shows the desktop's picker and sends what is picked,
+//                      in the camera's place: a process of its own does this,
+//                      started with --silent (no microphone, no speakers)
 //        watch SLOT:STREAM,…      the video streams to receive, each into its
 //                                 slot (1..11); every change is a new "offer"
 //        size SLOT W H            the largest picture that slot can show
@@ -22,6 +25,8 @@
 //        offer B64 SENDING IDS    IDS: the stream of every video section in
 //                                 order, 0 for one that receives nothing
 //        frame SLOT W H           a picture is in the slot's shared memory
+//        screen-on | screen-off WHY    picked, and the first picture is here;
+//                                 over: "cancelled", "ended" or what failed
 //        camera-off TEXT          the camera could not be used
 //        state new|connecting|connected|disconnected|failed|closed
 //        level N       my microphone, 0..100, while it changes
@@ -29,7 +34,8 @@
 //        warn TEXT
 //
 // Pictures go through memory msga made and passed as file descriptor 3:
-// app/huddle/frames.h. Slot 0 is my own camera, as in a mirror.
+// app/huddle/frames.h. Slot 0 is my own camera, as in a mirror, or the screen
+// I share.
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -68,11 +74,13 @@
 #include "modules/video_capture/video_capture_factory.h"
 #include "rtc_base/logging.h"
 #include "rtc_base/ssl_adapter.h"
+#include "rtc_base/synchronization/mutex.h"
 #include "rtc_base/thread.h"
 #include "rtc_base/time_utils.h"
 #include "third_party/libyuv/include/libyuv.h"
 
 #include "../app/huddle/frames.h"
+#include "screen.h"
 
 using namespace webrtc;
 
@@ -231,6 +239,7 @@ public:
         _h = std::clamp(h, 16, huddle::frames::kMaxH);
     }
     void got() { _free = true; }
+    void asIs() { _mirror = false; }
     void OnFrame(const VideoFrame &f) override {
         if (!_pixels || !_free.exchange(false))
             return;
@@ -408,6 +417,99 @@ private:
     std::unique_ptr<Thread>           _card;
 };
 
+// What is on the shared screen. The desktop only sends what changed, so the
+// last picture is sent again now and then: someone who joins sees it too.
+class SharedScreen : public AdaptedVideoTrackSource {
+public:
+    explicit SharedScreen(Slot *preview)
+        : _preview(preview),
+          _screen(
+              [this](const uint8_t *px, int stride, int w, int h, bool redFirst) {
+                  take(px, stride, w, h, redFirst);
+              },
+              [](const char *why) { say(std::string("screen-off ") + why); }
+          ) {}
+    ~SharedScreen() override {
+        if (_again)
+            _again->Stop();
+    }
+    void start() {
+        _again = Thread::Create();
+        _again->Start();
+        _again->PostDelayedTask([this] { again(); }, TimeDelta::Millis(kAgainMs));
+        _screen.start();
+    }
+    SourceState         state() const override { return kLive; }
+    bool                remote() const override { return false; }
+    bool                is_screencast() const override { return true; }
+    std::optional<bool> needs_denoising() const override { return false; }
+
+private:
+    static constexpr int kAgainMs = 500, kFastestMs = 1000 / 16;
+    void                 take(const uint8_t *px, int stride, int w, int h, bool redFirst) {
+        const int64_t now = TimeMillis();
+        if (now - _sentAt < kFastestMs)
+            _skipped = true; // …but its last state isn't lost: again() has it
+        w &= ~1;
+        h &= ~1;
+        auto full = I420Buffer::Create(w, h);
+        (redFirst ? libyuv::ABGRToI420 : libyuv::ARGBToI420)(
+            px,
+            stride,
+            full->MutableDataY(),
+            full->StrideY(),
+            full->MutableDataU(),
+            full->StrideU(),
+            full->MutableDataV(),
+            full->StrideV(),
+            w,
+            h
+        );
+        // Text stays sharp up to the size everyone's client shows.
+        const double k =
+            std::min({1.0, double(huddle::frames::kMaxW) / w, double(huddle::frames::kMaxH) / h});
+        scoped_refptr<I420Buffer> out = full;
+        if (k < 1) {
+            out = I420Buffer::Create(int(w * k) & ~1, int(h * k) & ~1);
+            out->ScaleFrom(*full);
+        }
+        MutexLock lock(&_mutex);
+        _last = out;
+        if (!std::exchange(_on, true))
+            say("screen-on");
+        if (now - _sentAt >= kFastestMs)
+            sendLast(now);
+    }
+    void again() {
+        {
+            MutexLock     lock(&_mutex);
+            const int64_t now = TimeMillis();
+            if (_last && (_skipped || now - _sentAt >= kAgainMs))
+                sendLast(now);
+        }
+        _again->PostDelayedTask([this] { again(); }, TimeDelta::Millis(100));
+    }
+    void sendLast(int64_t now) {
+        _sentAt            = now;
+        _skipped           = false;
+        const VideoFrame f = VideoFrame::Builder()
+                                 .set_video_frame_buffer(_last)
+                                 .set_timestamp_us(TimeMicros())
+                                 .build();
+        _preview->OnFrame(f);
+        OnFrame(f);
+    }
+
+    Slot                     *_preview;
+    Mutex                     _mutex;
+    scoped_refptr<I420Buffer> _last;
+    std::atomic<int64_t>      _sentAt{0};
+    std::atomic<bool>         _skipped{false};
+    bool                      _on = false;
+    std::unique_ptr<Thread>   _again;
+    huddle::Screen            _screen; // last: it stops first
+};
+
 struct OnAnswer : SetSessionDescriptionObserver {
     std::function<void()> then;
     void                  OnSuccess() override { then(); }
@@ -455,6 +557,15 @@ public:
         } else if (_camera) {
             _camera->stop();
         }
+        negotiate();
+    }
+    void screen() {
+        if (_shared)
+            return;
+        _slots[0].asIs();
+        _shared = make_ref_counted<SharedScreen>(&_slots[0]);
+        _shared->start();
+        _cameraOn = true; // it goes where the camera would
         negotiate();
     }
     void watch(std::string_view list) {
@@ -557,18 +668,29 @@ private:
         if (!_sender) {
             if (!_cameraOn)
                 return;
-            _picture = _factory->CreateVideoTrack(_camera, "camera");
+            if (_shared) {
+                _picture = _factory->CreateVideoTrack(_shared, "screen");
+                _picture->set_content_hint(VideoTrackInterface::ContentHint::kText);
+            } else {
+                _picture = _factory->CreateVideoTrack(_camera, "camera");
+            }
             RtpTransceiverInit init;
             init.direction  = RtpTransceiverDirection::kSendOnly;
             init.stream_ids = {"huddle"};
             RtpEncodingParameters e;
-            e.max_bitrate_bps = huddle::frames::kCameraKbps * 1000;
+            e.max_bitrate_bps =
+                (_shared ? huddle::frames::kScreenKbps : huddle::frames::kCameraKbps) * 1000;
             init.send_encodings.push_back(e);
             auto made = _pc->AddTransceiver(_picture, init);
             if (!made.ok())
                 return say(std::string("warn camera: ") + made.error().message());
             _sender = made.MoveValue();
             preferVp8(*_sender);
+            if (_shared) { // fewer pictures rather than blurred text
+                RtpParameters p          = _sender->sender()->GetParameters();
+                p.degradation_preference = DegradationPreference::MAINTAIN_RESOLUTION;
+                _sender->sender()->SetParameters(p);
+            }
         }
         _sender->SetDirectionWithError(
             _cameraOn ? RtpTransceiverDirection::kSendOnly : RtpTransceiverDirection::kInactive
@@ -660,6 +782,7 @@ private:
     PeerConnectionFactoryInterface        *_factory = nullptr;
     Slot                                   _slots[huddle::frames::kSlots];
     scoped_refptr<Camera>                  _camera;
+    scoped_refptr<SharedScreen>            _shared;
     scoped_refptr<VideoTrackInterface>     _picture;
     scoped_refptr<RtpTransceiverInterface> _sender;
     std::vector<Seat>                      _seats;
@@ -699,7 +822,8 @@ void useSpeaker(AudioDeviceModule &adm, int n) {
 
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+    const bool       silent = argc > 1 && !std::strcmp(argv[1], "--silent");
     static StderrLog log;
     if (std::getenv("MSGA_HUDDLE_LOG"))
         LogMessage::AddLogToStream(&log, LS_INFO);
@@ -713,7 +837,7 @@ int main() {
     d.signaling_thread = signaling.get();
     d.env              = CreateEnvironment();
     scoped_refptr<AudioDeviceModule> adm;
-    if (!std::getenv("MSGA_HUDDLE_SILENT")) {
+    if (!silent && !std::getenv("MSGA_HUDDLE_SILENT")) {
         adm = CreateAudioDeviceModule(*d.env, AudioDeviceModule::kLinuxPulseAudio);
         if (!adm || adm->Init()) {
             say("warn no sound server");
@@ -770,6 +894,8 @@ int main() {
             listDevices(*adm);
         else if (word == "camera")
             call.camera(arg == "off" ? -2 : std::atoi(arg.c_str()));
+        else if (word == "screen")
+            call.screen();
         else if (word == "watch")
             call.watch(arg);
         else if (word == "size" || word == "got") {

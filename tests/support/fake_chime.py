@@ -108,6 +108,7 @@ class Handler(socketserver.StreamRequestHandler):
             k, v = line.split(':', 1)
             hdr[k.lower()] = v.strip()
         mode = head.split(' ')[1].split('?')[0]
+        self.content = '#content' in hdr.get('sec-websocket-protocol', '')
         log(path, 'open ' + head.split(' ')[1] + ' ' + hdr.get('sec-websocket-protocol', ''))
         accept = base64.b64encode(hashlib.sha1(hdr['sec-websocket-key'].encode() + GUID).digest()).decode()
         self.wfile.write(('HTTP/1.1 101 x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
@@ -169,7 +170,7 @@ class Handler(socketserver.StreamRequestHandler):
                 self.frame(5, f(8, self.video(10, 5, 'U2', 320, 180) + self.video(11, 5, 'U2', 1280, 720)
                                 + self.video(20, 6, 'U2', 1600, 900, '#content')
                                 + self.video(9, 4, 'U1', 640, 360)))  # my own: not for me
-            elif mode == '/drop' and mode not in drops:
+            elif mode == '/drop' and (mode not in drops or self.content):
                 drops.add(mode)
                 self.connection.shutdown(2)
             elif mode == '/ended':
@@ -195,8 +196,15 @@ def picture(slot, colour, w=320, h=180):
         pass  # not given any memory
 
 
+def repeat():
+    while True:
+        time.sleep(.3)
+        picture(0, 0xFF11AA44)
+
+
 def helper():
     path = os.environ['FAKE_HUDDLE_LOG']
+    log(path, 'engine-start ' + ' '.join(sys.argv[1:]))
     print('mic 1 Headset\nspeaker 2 Speakers\ncamera 0 Webcam\ndevices-end', flush=True)
     for line in sys.stdin:
         line = line.strip()
@@ -205,9 +213,17 @@ def helper():
             print('offer ' + base64.b64encode(b'v=0\no=- 1 2').decode() + ' 0 -', flush=True)
         elif line.startswith('answer '):
             print('state connected\nlevel 40', flush=True)
+            if '--silent' in sys.argv:  # the real one repeats the screen's picture
+                threading.Thread(target=repeat, daemon=True).start()
         elif line.startswith('watch '):  # a red picture for each, once
             for one in filter(None, line[6:].split(',')):
                 picture(int(one.split(':')[0]), 0xFFCC2200)
+        elif line == 'screen':
+            how = os.environ.get('FAKE_SCREEN', '')
+            time.sleep(.1)  # the user chooses
+            print('screen-off ' + how if how else 'screen-on', flush=True)
+            if not how:
+                picture(0, 0xFF11AA44)
         elif line == 'camera 7':
             print('camera-off busy', flush=True)
         elif line.startswith('camera ') and line != 'camera off':

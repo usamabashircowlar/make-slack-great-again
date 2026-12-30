@@ -27,7 +27,8 @@ public:
     // not installed (huddles open in the browser then).
     static std::string find();
 
-    bool            start(const std::string &exe);
+    // silent: neither microphone nor speakers (a shared screen's process).
+    bool            start(const std::string &exe, bool silent = false);
     void            send(std::string_view line);
     // The slot's shared picture (frames.h), null when there is no memory for
     // them. Its writer waits for "got".

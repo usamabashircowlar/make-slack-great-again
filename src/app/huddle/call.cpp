@@ -16,9 +16,10 @@ namespace huddle {
 namespace {
 
 // Chime's audio_status: the meeting is over, or this seat was taken elsewhere.
-constexpr uint32_t kJoinedElsewhere = 301, kMeetingEnded = 410, kCallEnded = 411;
-constexpr int      kTalkingLevel = 3; // of 100, my own microphone
-int64_t            nowMs() {
+constexpr uint32_t         kJoinedElsewhere = 301, kMeetingEnded = 410, kCallEnded = 411;
+constexpr std::string_view kContent      = "#content"; // a shared screen's attendee ends in it
+constexpr int              kTalkingLevel = 3;          // of 100, my own microphone
+int64_t                    nowMs() {
     return base::nowSecs() * 1000;
 }
 
@@ -79,8 +80,39 @@ void Call::send(std::string frame) {
 void Call::connect(Seat seat, std::string helper) {
     if (_state != State::Joining)
         return; // left while the seat was on its way
-    _seat         = std::move(seat);
-    _helper       = std::move(helper);
+    _seat   = std::move(seat);
+    _helper = std::move(helper);
+    begin();
+}
+
+void Call::share(Seat seat, std::string helper) {
+    if (_state != State::Joining || _engine)
+        return;
+    _seat = std::move(seat);
+    _seat.attendee += kContent;
+    _seat.joinToken += kContent;
+    _helper = std::move(helper);
+    _share = _muted = true;
+    _engine         = std::make_unique<Engine>(_app);
+    _engine->onLine = [this](std::string line) { onLine(line); };
+    _engine->onExit = [this] { retry("the call engine stopped"); };
+    if (!_engine->start(_helper, true))
+        return end("engine");
+    for (const auto &[slot, wh] : _sizes)
+        _engine->send(
+            str::concat(
+                {"size ",
+                 std::to_string(slot),
+                 " ",
+                 std::to_string(wh.first),
+                 " ",
+                 std::to_string(wh.second)}
+            )
+        );
+    _engine->send("screen");
+}
+
+void Call::begin() {
     _troubleSince = base::monotonicMs();
     _tickTimer    = _app.addTimer(std::min(_t.pingMs, 1000), true, [this] { tick(); });
     setState(State::Connecting);
@@ -124,6 +156,7 @@ void Call::drop() {
     _talking = false;
     _watched.clear();
     _allocated = {};
+    _media     = false;
 }
 
 void Call::attempt() {
@@ -151,6 +184,10 @@ void Call::attempt() {
 void Call::retry(const char *why) {
     if (_state == State::Ended || _retryTimer)
         return;
+    if (_share) {
+        LOG_INFO("huddle", "the shared screen ends: %s", why);
+        return end("share");
+    }
     LOG_INFO("huddle", "reconnecting: %s", why);
     const int64_t now = base::monotonicMs();
     if (_state == State::Live) {
@@ -189,11 +226,14 @@ void Call::tick() {
 }
 
 void Call::startMedia(const chime::Turn &turn) {
-    _engine         = std::make_unique<Engine>(_app);
-    _engine->onLine = [this](std::string line) { onLine(line); };
-    _engine->onExit = [this] { retry("the call engine stopped"); };
-    if (!_engine->start(_helper))
-        return end("engine");
+    _media = true;
+    if (!_engine) { // a shared screen's runs already
+        _engine         = std::make_unique<Engine>(_app);
+        _engine->onLine = [this](std::string line) { onLine(line); };
+        _engine->onExit = [this] { retry("the call engine stopped"); };
+        if (!_engine->start(_helper))
+            return end("engine");
+    }
     _engine->send(_muted ? "mute 1" : "mute 0");
     if (_mic >= 0)
         _engine->send("mic " + std::to_string(_mic));
@@ -223,12 +263,14 @@ void Call::startMedia(const chime::Turn &turn) {
 // One stream per camera or screen: the largest that isn't more than is ever
 // shown. A slot stays with its attendee while they send.
 void Call::onIndex(const std::vector<chime::VideoSource> &sources) {
-    constexpr std::string_view              kContent = "#content";
+
     std::vector<Video>                      now;
     std::vector<const chime::VideoSource *> best;
     for (const chime::VideoSource &s : sources) {
         if (s.attendee == _seat.attendee)
             continue; // my own camera
+        if (!ownScreen && s.attendee == _seat.attendee + std::string(kContent))
+            continue; // …and screen
         const auto rank = [](const chime::VideoSource &v) {
             const bool fits = v.width <= frames::kMaxW && v.height <= frames::kMaxH;
             return std::pair(
@@ -331,7 +373,7 @@ void Call::onFrame(std::string_view message) {
         _turn = std::move(f.turn);
         break;
     case chime::Type::Index: // the first one says the meeting is ready
-        if (!_engine && !_turn.uris.empty())
+        if (!_media && !_turn.uris.empty())
             startMedia(_turn);
         if (_state != State::Ended)
             onIndex(f.videos);
@@ -428,7 +470,7 @@ void Call::onLine(const std::string &line) {
             for (const auto id : str::split(parts[2], ','))
                 receive.push_back(uint32_t(std::strtoul(std::string(id).c_str(), nullptr, 10)));
         chime::Camera camera = _allocated;
-        camera.kbps          = parts[1] == "1" ? frames::kCameraKbps : 0;
+        camera.kbps = parts[1] == "1" ? (_share ? frames::kScreenKbps : frames::kCameraKbps) : 0;
         send(
             chime::subscribe(nowMs(), sdp, _seat.audioHost, _seat.attendee, _muted, receive, camera)
         );
@@ -441,6 +483,12 @@ void Call::onLine(const std::string &line) {
             onPicture(slot, p, w, h);
         if (_engine)
             _engine->send("got " + std::to_string(slot));
+    } else if (word == "screen-on") {
+        if (_state == State::Joining)
+            begin();
+    } else if (word == "screen-off") {
+        LOG_INFO("huddle", "the shared screen: %s", arg.c_str());
+        end(arg == "cancelled" || arg == "ended" ? "" : "screen");
     } else if (word == "camera-off") {
         LOG_WARN("huddle", "camera: %s", arg.c_str());
         _camera      = false;

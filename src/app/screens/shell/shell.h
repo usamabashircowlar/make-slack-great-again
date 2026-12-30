@@ -528,6 +528,7 @@ private:
     void        huddleWorkspaceGone(const std::string &key);
     void        showHuddleDevices(ui::RectF at);
     void        setHuddleCamera(bool on, int number = -1);
+    void        shareScreen(bool on);
     void        openHuddleWindow(bool front);
     void        closeHuddleWindow();
     void        refreshHuddleWindow();
