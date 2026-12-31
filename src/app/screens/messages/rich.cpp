@@ -684,6 +684,35 @@ CopyText toCopy(const text::AttributedText &t, const std::vector<LinkTarget> &ta
     return out;
 }
 
+// The marker columns of the list whose first item is blocks[from], one per
+// level: as wide as the level's widest number ("10.", "viii."), so none wraps
+// and the items' texts line up.
+struct ListColumns {
+    static constexpr float kMin = 22, kGap = 6;
+    float                  width[8];
+    size_t                 end = 0; // the first block after the list
+
+    void measure(const std::vector<mrkdwn::Block> &blocks, size_t from, const RichOptions &o) {
+        std::fill(std::begin(width), std::end(width), kMin);
+        for (end = from; end < blocks.size(); ++end) {
+            const mrkdwn::Block &b = blocks[end];
+            if (b.kind != mrkdwn::BlockKind::ListItem || b.quoted != blocks[from].quoted)
+                break;
+            if (!b.ordinal)
+                continue; // a bullet fits
+            ui::Label marker(mrkdwn::listMarkerText(b), o.font, o.color);
+            float    &w = width[std::min<size_t>(b.indent, 7)];
+            w           = std::max(w, marker.measure(ui::kInf, ui::kInf).w + kGap);
+        }
+    }
+    float left(size_t level) const {
+        float x = 0;
+        for (size_t i = 0; i < std::min<size_t>(level, 7); ++i)
+            x += width[i];
+        return x;
+    }
+};
+
 uint32_t walkBody(
     Context               &ctx,
     ui::View              *column,
@@ -729,7 +758,8 @@ uint32_t walkBody(
         if (RichLabel *l = label(column))
             l->setContent(std::move(e), {}, {});
     };
-    ui::View *quote = nullptr; // content column of the current quoted run
+    ListColumns list;
+    ui::View   *quote = nullptr; // content column of the current quoted run
     for (size_t i = 0; i < blocks.size(); ++i) {
         mrkdwn::Block bl = blocks[i];
         if (bl.start >= cut)
@@ -766,13 +796,18 @@ uint32_t walkBody(
         case mrkdwn::BlockKind::ListItem: {
             RichLabel *l = nullptr;
             if (parent) {
+                if (i >= list.end)
+                    list.measure(blocks, i, o);
                 auto *row = parent->add<ui::View>();
-                row->style().row().margins(float(bl.indent) * 22, 0, 0, 0);
+                row->style().row().margins(list.left(bl.indent), 0, 0, 0);
                 std::string marker = mrkdwn::listMarkerText(bl);
                 auto       *m      = row->add<ui::Label>(std::move(marker), o.font, o.color);
                 // At the top: stretched to a wrapped item's height, the label
                 // would centre the bullet halfway down it.
-                m->style().width(22).noShrink().alignSelf(ui::Align::Start);
+                m->style()
+                    .width(list.width[std::min<size_t>(bl.indent, 7)])
+                    .noShrink()
+                    .alignSelf(ui::Align::Start);
                 l = label(row);
                 l->style().flex(1);
             }
