@@ -955,7 +955,8 @@ private:
     bool                          _bodyLoaded = false, _parsed = false;
 };
 
-// The reply bar: participants, "N replies" and — by state — "Last reply
+// The reply bar: participants, "N replies", "Unread" while some of them are
+// new to me, and — by state — "Last reply
 // …", "View thread ›" under the pointer, "Close thread ×" while the thread
 // is open (in the panel, or expanded inline). Half the text column wide; a
 // border and wash on hover.
@@ -980,6 +981,11 @@ public:
             add<ui::Label>(screens::repliesText(m.replyCount), Font::SmallBold, C::ReplyLink);
         count->setMaxLines(1);
         count->style().noShrink();
+        if (ctx.backend().threadUnread(list.conversation(), _ts)) {
+            auto *pill = add<ui::Label>(tr("Unread"), Font::PlateName, C::AccentText);
+            pill->setBackground(C::Badge, 8);
+            pill->style().padding(8, 1).noShrink();
+        }
         _sub = add<ui::Label>("", Font::Small, C::TextMuted);
         _sub->setMaxLines(1);
         _sub->style().shrink = 1;

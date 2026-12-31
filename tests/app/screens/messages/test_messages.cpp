@@ -5923,6 +5923,36 @@ TEST("threads: inline, the reply bar opens the replies under the message, and cl
     CHECK(findLeaf(row, "Reply to thread") == nullptr);
 }
 
+TEST("threads: the reply bar says Unread until the thread is read") {
+    Env           e(true);
+    const ConvRef c = e.conv("C0DESIGN");
+    e.list->showConversation(c);
+    pump(8);
+    Ts root = 0;
+    for (const model::Message &m : e.store.conversation(c).messages)
+        if (m.replyCount > 0 && e.backend.canMarkThreadUnread(c, m.ts))
+            root = m.ts;
+    REQUIRE(root != 0);
+    bool loaded = false;
+    e.backend.loadThread(c, root, [&](bool, const std::string &) { loaded = true; });
+    REQUIRE(until([&] { return loaded; }));
+    const Ts last = e.store.replies(c, root)->back().ts;
+    e.list->scrollToMessage(root, false, false);
+    pump(6);
+    REQUIRE(e.row(root) != nullptr);
+    CHECK(findLeaf(e.row(root), "Unread") == nullptr);
+    e.backend.markThreadUnread(c, root, last);
+    pump(4);
+    ui::View *pill = findLeaf(e.row(root), "Unread"), *count = findLeaf(e.row(root), " repl");
+    REQUIRE(pill != nullptr);
+    REQUIRE(count != nullptr);
+    CHECK(pill->windowRect().x >= count->windowRect().right()); // right after the count
+    dump(e, "thread-unread");
+    e.backend.markThreadRead(c, root, last);
+    pump(4);
+    CHECK(findLeaf(e.row(root), "Unread") == nullptr);
+}
+
 TEST("threads: in a narrow column the reply bar keeps its count on one line") {
     Env           e(true);
     const ConvRef c = e.conv("C0DESIGN");

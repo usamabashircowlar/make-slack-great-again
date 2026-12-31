@@ -40,6 +40,9 @@ enum class ChangeKind : uint8_t {
     // A thread read up to `ts` (thread = its root), here or on another
     // client; the backend keeps the cursor, nothing in the Store changes.
     ThreadRead,
+    // Whether a thread has unread replies (Backend::threadUnread) may have
+    // changed; thread = its root.
+    ThreadUnread,
 };
 
 struct Change {
@@ -253,6 +256,8 @@ public:
     void                     markRead(ConvRef c, Ts ts);
     // A thread's read cursor moved (backends call it): fires ThreadRead.
     void                     threadRead(ConvRef c, Ts root, Ts ts);
+    // Its unread replies may have come or gone (backends call it): fires ThreadUnread.
+    void                     threadUnreadChanged(ConvRef c, Ts root);
     // A backend's capabilities changed (a service setting it follows):
     // views that gate on them rebuild. Fires Roster.
     void                     capabilitiesChanged();

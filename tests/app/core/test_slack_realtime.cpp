@@ -300,6 +300,45 @@ TEST("slack realtime: a reply to a thread I started is followed, its root unload
     CHECK(!e.be->threadFollowed(c, model::parseTs("1800000000.000060")));
 }
 
+TEST("slack realtime: a live reply makes its thread unread, in a DM also one I don't follow") {
+    if (!haveServer())
+        return;
+    Env e;
+    REQUIRE(e.connect());
+    REQUIRE(e.live());
+    const ConvRef dm = e.conv("D1"), c = e.conv("C1");
+    REQUIRE(dm != model::kNoConv);
+    const Ts   root  = model::parseTs("1800000000.000050");
+    int        told  = 0;
+    const auto obs   = e.store.observe(dm, [&](const model::Change &ch) {
+        told += ch.kind == model::ChangeKind::ThreadUnread && ch.thread == root;
+    });
+    const auto reply = [&](const char *id, const char *conv, const char *user, const char *ts) {
+        return push(envelope(
+            id,
+            std::string(R"({"type":"message","channel":")") + conv + R"(","user":")" + user +
+                R"(","text":"x","ts":")" + ts +
+                R"(","thread_ts":"1800000000.000050","parent_user_id":"UMIRA"})"
+        ));
+    };
+    REQUIRE(reply("tu-1", "D1", "UMIRA", "1800000000.000300"));
+    REQUIRE(pumpUntil([&] { return e.be->threadUnread(dm, root); }));
+    CHECK(told > 0);
+    CHECK_FALSE(e.be->threadFollowed(dm, root));
+    // Opened: read. The next reply is news again, until I answer (on the phone).
+    e.be->markThreadRead(dm, root, model::parseTs("1800000000.000300"));
+    CHECK_FALSE(e.be->threadUnread(dm, root));
+    REQUIRE(reply("tu-2", "D1", "UMIRA", "1800000000.000400"));
+    REQUIRE(pumpUntil([&] { return e.be->threadUnread(dm, root); }));
+    REQUIRE(reply("tu-3", "D1", "UME", "1800000000.000500"));
+    REQUIRE(pumpUntil([&] { return !e.be->threadUnread(dm, root); }));
+    // Someone else's thread in a channel: none of mine.
+    REQUIRE(reply("tu-4", "C1", "UMIRA", "1800000000.000600"));
+    pumpFor(150);
+    CHECK_FALSE(e.be->threadUnread(c, root));
+    e.store.unobserve(obs);
+}
+
 // The channel's copy of a thread reply keeps its root ("Replied to a thread:
 // …") through an edit, which replaces the rest of it.
 TEST("slack realtime: an edit keeps a reply also sent to the channel on its root") {
@@ -1103,8 +1142,9 @@ TEST("slack realtime: a huddle in a chat that isn't open is heard of at once") {
     const std::string channel = e.store.conversation(0).id;
     const auto        room    = [&](const char *in, const char *ended) { // as Slack sends it
         return R"("room":{"id":"R1","created_by":"UMIRA","date_start":1798600000,"date_end":0,)"
-               R"("participants":[)" + std::string(in) + R"(],"channels":[")" + channel +
-               R"("],"has_ended":)" + ended + R"(,"is_prewarmed":true,"call_family":"huddle",)" +
+               R"("participants":[)" +
+               std::string(in) + R"(],"channels":[")" + channel + R"("],"has_ended":)" + ended +
+               R"(,"is_prewarmed":true,"call_family":"huddle",)" +
                R"("huddle_link":"https://app.slack.com/huddle/T1/C1"})";
     };
     const auto event = [&](const char *type, const char *in, const char *ended = "false") {

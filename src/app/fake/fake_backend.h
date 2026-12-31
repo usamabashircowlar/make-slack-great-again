@@ -114,6 +114,7 @@ public:
     SelfPresence selfPresence() const override { return {true, false, false, _hidden}; }
     void         setPresence(bool away, Done done) override;
     void         setStatus(std::string emoji, std::string text, int64_t expiry, Done done) override;
+    bool         threadUnread(model::ConvRef conv, model::Ts root) const override;
     void         loadMembers(model::ConvRef conv, MembersDone done) override;
     void addMembers(model::ConvRef conv, std::vector<model::UserRef> users, Done done) override;
     std::vector<model::UserRef> added; // tests: addMembers' last

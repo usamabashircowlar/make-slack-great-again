@@ -1039,6 +1039,11 @@ void Store::threadRead(ConvRef ref, Ts root, Ts ts) {
         emit({ChangeKind::ThreadRead, ref, root, ts});
 }
 
+void Store::threadUnreadChanged(ConvRef ref, Ts root) {
+    if (ref < _convs.size() && root)
+        emit({ChangeKind::ThreadUnread, ref, root});
+}
+
 void Store::markUnread(ConvRef ref, Ts ts) {
     if (ref >= _convs.size() || ts <= 0)
         return;
@@ -1079,6 +1084,7 @@ void Store::setThreadMuted(ConvRef c, Ts root, bool on) {
         return;
     ++_localRev;
     emit({ChangeKind::Meta, c}); // app-local state: the workspace cache keeps it
+    threadUnreadChanged(c, root);
 }
 
 bool Store::threadHidden(ConvRef c, Ts root) const {

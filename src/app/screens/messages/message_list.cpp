@@ -1289,8 +1289,12 @@ void MessageList::onChange(const model::Change &ch) {
         if (_root == 0 && ch.conv == _conv && _ctx.store().localRevision() != _seenLocalRev)
             hiddenThreadsChanged();
         return;
-    case CK::Roster:
     case CK::ThreadRead:
+    case CK::ThreadUnread: // the root's reply bar says "Unread", or no longer
+        if (_root == 0)
+            rowChanged(ch.thread);
+        return;
+    case CK::Roster:
         return;
     case CK::Users:
         // A burst (a presence round, a users.list page) → one pass.

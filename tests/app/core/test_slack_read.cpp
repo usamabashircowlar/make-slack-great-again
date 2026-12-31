@@ -473,6 +473,36 @@ TEST("slack read: a thread loads every replies page and refreshes its root") {
     CHECK_STR(l.get("conversations.replies")["form"]["ts"].str(), "1700000200.000200");
 }
 
+TEST("slack read: a channel's page says which threads have unread replies") {
+    if (!haveServer())
+        return;
+    Env           e(nullptr);
+    const ConvRef c = e.addChannel("C1");
+    script("conversations.history", R"([{"ok": true, "messages": [
+        {"type": "message", "ts": "1700000204.000000", "thread_ts": "1700000204.000000",
+         "user": "UMIRA", "text": "not followed", "reply_count": 1, "subscribed": false,
+         "latest_reply": "1700000300.000000"},
+        {"type": "message", "ts": "1700000203.000000", "thread_ts": "1700000203.000000",
+         "user": "UMIRA", "text": "read", "reply_count": 1, "subscribed": true,
+         "latest_reply": "1700000300.000000", "last_read": "1700000300.000000"},
+        {"type": "message", "ts": "1700000202.000000", "thread_ts": "1700000202.000000",
+         "user": "UMIRA", "text": "new replies", "reply_count": 2, "subscribed": true,
+         "latest_reply": "1700000400.000000", "last_read": "1700000300.000000"}]}])");
+    REQUIRE(e.history(c, 0));
+    const Ts fresh = model::parseTs("1700000202.000000"),
+             read  = model::parseTs("1700000203.000000"),
+             other = model::parseTs("1700000204.000000");
+    CHECK(e.be->threadUnread(c, fresh));
+    CHECK_FALSE(e.be->threadUnread(c, read));
+    CHECK_FALSE(e.be->threadUnread(c, other));
+    // Muted: not said. Read: gone.
+    e.store.setThreadMuted(c, fresh, true);
+    CHECK_FALSE(e.be->threadUnread(c, fresh));
+    e.store.setThreadMuted(c, fresh, false);
+    e.be->markThreadRead(c, fresh, model::parseTs("1700000400.000000"));
+    CHECK_FALSE(e.be->threadUnread(c, fresh));
+}
+
 // A reply also sent to the channel is a top-level message in the channel's
 // history: it stays there, remembering its thread's root ("Replied to a
 // thread: …").

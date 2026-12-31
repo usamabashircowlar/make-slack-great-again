@@ -968,6 +968,9 @@ public:
     }
     // How far I have read a thread, as known now (0: not known).
     virtual Ts   threadReadAt(ConvRef conv, Ts root) const { return (void)conv, (void)root, 0; }
+    // Whether a thread has replies I haven't read, as known now: one I follow,
+    // or any in a direct message. Store::threadUnreadChanged tells of a change.
+    virtual bool threadUnread(ConvRef conv, Ts root) const { return (void)conv, (void)root, false; }
     // My read cursor in a followed thread moves to ts (best effort).
     virtual void markThreadRead(ConvRef conv, Ts root, Ts ts) { (void)conv, (void)root, (void)ts; }
     // The Threads page's "Mark all as read": every followed thread with

@@ -441,6 +441,10 @@ struct SlackBackend::Read {
     std::unordered_map<std::string, Ts> threadReadSeen;
     // conversations.replies' own (the root's last_read, where I follow it).
     std::unordered_map<std::string, Ts> threadReadLoaded;
+    // The newest reply that came in live, in a thread I follow or a direct
+    // message: a DM's counts for me also where Slack keeps no cursor.
+    std::unordered_map<std::string, Ts> threadNews;
+    void                                noteLoadedCursor(ConvRef c, const json::Value &root);
     void                                noteUnreadThreadReply(ConvRef c, Ts root, Ts ts);
     void                                threadRead(ConvRef c, Ts root, Ts upTo);
     void                                threadUnread(ConvRef c, Ts root, Ts to);
@@ -2525,6 +2529,17 @@ void SlackBackend::resolveChannel(const std::string &id) {
 // Maps a page (any order) oldest first. History pages are top-level lists:
 // an "also sent to channel" reply sits there as a top-level copy. Local
 // state the server doesn't echo (my saved flag) carries over.
+// A root as Slack sends it says how far I read its thread, where I follow it.
+void SlackBackend::Read::noteLoadedCursor(ConvRef c, const json::Value &v) {
+    const Ts root = model::parseTs(v["ts"].str()), read = model::parseTs(v["last_read"].str());
+    if (!root || !read || (v.has("subscribed") && !v["subscribed"].boolean()))
+        return;
+    if (Ts &at = threadReadLoaded[threadKey(c, root)]; at != read) {
+        at = read;
+        s.threadUnreadChanged(c, root);
+    }
+}
+
 std::vector<model::Message>
 SlackBackend::Read::mapPage(ConvRef c, const json::Value &arr, bool topLevel) {
     std::vector<model::Message> page;
@@ -2533,6 +2548,8 @@ SlackBackend::Read::mapPage(ConvRef c, const json::Value &arr, bool topLevel) {
         model::Message m = mapjson::toMessage(v, s);
         if (!m.ts)
             continue;
+        if (m.replyCount)
+            noteLoadedCursor(c, v);
         if (topLevel && m.isReply()) {
             m.extras().broadcastRoot = m.threadTs; // "Replied to a thread: …"
             m.threadTs               = 0;
@@ -2622,6 +2639,24 @@ Ts SlackBackend::threadReadAt(ConvRef conv, Ts root) const {
     return at;
 }
 
+bool SlackBackend::threadUnread(ConvRef conv, Ts root) const {
+    if (conv >= _store.conversationCount() || !root || _store.threadMuted(conv, root))
+        return false;
+    const std::string key = threadKey(conv, root);
+    if (_read->unreadThreads.count(key))
+        return true;
+    // Mine is the last word: read.
+    if (const std::vector<model::Message> *have = _store.replies(conv, root);
+        have && !have->empty() && have->back().user == _store.me)
+        return false;
+    const Ts at = threadReadAt(conv, root);
+    if (const auto it = _read->threadNews.find(key);
+        it != _read->threadNews.end() && it->second > at)
+        return true;
+    const model::Message *m = _store.findMessage(conv, root);
+    return at && m && m->latestReply > at && !_read->unfollowed.count(key);
+}
+
 void SlackBackend::loadThread(ConvRef conv, Ts root, Done done) {
     _read->loadThreadPages(conv, root, false, std::move(done));
 }
@@ -2654,8 +2689,7 @@ void SlackBackend::Read::loadThreadPages(ConvRef c, Ts root, bool live, Backend:
                 model::Message m = mapjson::toMessage(v, s);
                 if (m.ts == root) {
                     acc->rootMsg = std::move(m);
-                    if (const Ts read = model::parseTs(v["last_read"].str()))
-                        threadReadLoaded[threadKey(c, root)] = read;
+                    noteLoadedCursor(c, v);
                     acc->haveRoot = true;
                 } else if (m.ts) {
                     m.threadTs                = root;
@@ -3407,7 +3441,8 @@ void SlackBackend::Read::pollThreadReplies() {
             }
             // "All clear" from the server (the count is threads, not replies).
             if (doc.root()["total_unread_replies"].integer() == 0)
-                unreadThreads.clear();
+                for (const auto was = std::exchange(unreadThreads, {}); const auto &[k, ts] : was)
+                    s.threadUnreadChanged(keyConv(k), keyTs(k));
             publishUnreadThreads();
         }
     );
@@ -3439,11 +3474,15 @@ bool SlackBackend::Read::feedThread(
     // The Threads entry: the feed's own
     // read cursor or mine, whichever is further; the first page
     // after a start restores it.
-    const Ts floor = std::max(lastRead, threadReadFloor[key]);
-    if (newest > floor && !s.threadMuted(c, root) && followed.count(key))
+    const Ts   floor = std::max(lastRead, threadReadFloor[key]);
+    const bool was   = unreadThreads.count(key) > 0;
+    const bool is    = newest > floor && !s.threadMuted(c, root) && followed.count(key);
+    if (is)
         unreadThreads[key] = newest;
     else
         unreadThreads.erase(key);
+    if (is != was)
+        s.threadUnreadChanged(c, root);
     baseline = 0;
     if (const auto it = threadBaseline.find(key); it != threadBaseline.end())
         baseline = it->second;
@@ -3574,6 +3613,7 @@ void SlackBackend::Read::noteUnreadThreadReply(ConvRef c, Ts root, Ts ts) {
     Ts &newest = unreadThreads[key];
     newest     = std::max(newest, ts);
     publishUnreadThreads();
+    s.threadUnreadChanged(c, root);
 }
 
 // The floor (and the poll's baseline) move up to
@@ -3599,6 +3639,7 @@ void SlackBackend::Read::threadUnread(ConvRef c, Ts root, Ts to) {
     Ts &newest            = unreadThreads[key];
     newest                = std::max({newest, newestHeldReply(c, root), to + 1});
     publishUnreadThreads();
+    s.threadUnreadChanged(c, root);
 }
 
 void SlackBackend::Read::publishUnreadThreads() {
@@ -4106,6 +4147,12 @@ bool SlackBackend::Read::inject(ConvRef c, model::Message m, bool parentIsMe) {
     // mentions me, makes the Threads entry unread.
     if (!own && root && !s.threadMuted(c, root) && (isFollowed(key, parentIsMe) || mention))
         noteUnreadThreadReply(c, root, ts);
+    // What the root's reply bar says: my own reply reads the thread.
+    if (root && (own || isDm)) {
+        Ts &at = (own ? threadReadLoaded : threadNews)[key];
+        at     = std::max(at, ts);
+        s.threadUnreadChanged(c, root);
+    }
 
     uint32_t du = 0, dm = 0;
     if (counted) {
@@ -4173,6 +4220,7 @@ void SlackBackend::Read::unfollow(const std::string &key) {
     unfollowed[key] = base::nowMicros();
     if (unreadThreads.erase(key))
         publishUnreadThreads();
+    s.threadUnreadChanged(keyConv(key), keyTs(key));
     extrasChanged();
 }
 
@@ -4218,7 +4266,8 @@ void SlackBackend::Read::pruneThreadState() {
     // Settled changes to threads the feed never showed again.
     if (followHeld.size() > kMaxThreadState)
         std::erase_if(followHeld, [](const auto &kv) { return kv.second != kHeld; });
-    for (auto *m : {&threadBaseline, &threadReadFloor, &threadReadSeen})
+    for (auto *m :
+         {&threadBaseline, &threadReadFloor, &threadReadSeen, &threadReadLoaded, &threadNews})
         pruneThreads(*m, kMaxThreadState, [this](const std::string &k) {
             return !followed.count(k) && !unreadThreads.count(k);
         });

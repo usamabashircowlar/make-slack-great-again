@@ -1544,6 +1544,10 @@ msgid "Loading preview…"
 msgstr "Ładowanie podglądu…"
 
 #: src/app/screens/messages/rows.cpp
+msgid "Unread"
+msgstr ""
+
+#: src/app/screens/messages/rows.cpp
 msgid "Last reply"
 msgstr "Ostatnia odpowiedź"
 

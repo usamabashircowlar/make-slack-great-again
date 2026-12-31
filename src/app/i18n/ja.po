@@ -1526,6 +1526,10 @@ msgid "Loading preview…"
 msgstr "プレビューを読み込み中…"
 
 #: src/app/screens/messages/rows.cpp
+msgid "Unread"
+msgstr ""
+
+#: src/app/screens/messages/rows.cpp
 msgid "Last reply"
 msgstr "最後の返信"
 

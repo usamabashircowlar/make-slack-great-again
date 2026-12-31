@@ -132,6 +132,16 @@ void FakeBackend::publishUnreadThreads() {
     _store.setUnreadThreads(n);
 }
 
+bool FakeBackend::threadUnread(ConvRef conv, Ts root) const {
+    const std::vector<model::Message> *replies = _store.replies(conv, root);
+    if (!replies || replies->empty() || !follows(conv, root) || _store.threadMuted(conv, root))
+        return false;
+    for (const ThreadRead &r : _threadRead)
+        if (r.conv == conv && r.root == root)
+            return replies->back().ts > r.read;
+    return false;
+}
+
 void FakeBackend::setThreadFollowed(ConvRef conv, Ts root, bool follow) {
     if (!canFollowThread(conv, root))
         return;
@@ -168,6 +178,7 @@ void FakeBackend::markThreadUnread(ConvRef conv, Ts root, Ts ts) {
         return;
     threadRead(conv, root) = ts - 1;
     publishUnreadThreads();
+    _store.threadUnreadChanged(conv, root);
 }
 
 void FakeBackend::findFileMessage(

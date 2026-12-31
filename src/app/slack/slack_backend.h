@@ -196,6 +196,7 @@ public:
     void      markThreadRead(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void      markAllThreadsRead(prim::Fn<void(bool ok)> done) override;
     model::Ts threadReadAt(model::ConvRef conv, model::Ts root) const override;
+    bool      threadUnread(model::ConvRef conv, model::Ts root) const override;
     bool      canMarkThreadUnread(model::ConvRef conv, model::Ts root) const override;
     void      markThreadUnread(model::ConvRef conv, model::Ts root, model::Ts ts) override;
     void      loadBookmarks(model::ConvRef conv, BookmarksDone done) override;
