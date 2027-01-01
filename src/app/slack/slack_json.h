@@ -98,6 +98,7 @@ std::vector<model::Block> toBlocks(const json::Value &blocks, std::string_view *
 // in it; nobody listed means its host (created_by).
 struct HuddleRoom {
     bool                        active = false;
+    std::string                 id;
     std::string                 link; // huddle_link
     std::vector<model::UserRef> participants;
 };

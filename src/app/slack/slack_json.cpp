@@ -608,6 +608,7 @@ model::Conversation toConversation(const json::Value &o, model::Store &store) {
     // conversations.info's room (the list has none: Read::carryLocal keeps it).
     if (HuddleRoom h; toHuddleRoom(o["room"], store, h)) {
         c.huddleActive       = h.active;
+        c.huddleRoom         = std::move(h.id);
         c.huddleLink         = std::move(h.link);
         c.huddleParticipants = std::move(h.participants);
     }
@@ -732,8 +733,9 @@ bool toHuddleRoom(const json::Value &room, model::Store &store, HuddleRoom &out)
     out        = {};
     // Slack's client opens a room ahead of its owner's click ("prewarmed"),
     // with nobody in it: no huddle yet, or none any more.
-    out.active = !roomEnded(room) && !(room["is_prewarmed"].boolean() &&
-                                       room["participants"][0].str().empty());
+    out.active = !roomEnded(room) &&
+                 !(room["is_prewarmed"].boolean() && room["participants"][0].str().empty());
+    out.id     = owned(room["id"]);
     out.link   = owned(room["huddle_link"]);
     for (const Value u : room["participants"])
         if (!u.str().empty())

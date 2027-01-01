@@ -7972,6 +7972,57 @@ TEST("huddles: one is held here: the card, mute, an invitation, leaving") {
         const int64_t t = base::monotonicMs();
         until([&] { return base::monotonicMs() - t > 3300; }, 4000);
         CHECK(w.sh->huddleRings() == 2);
+        // A call: told once with the start of its huddle, and again when a new
+        // one comes though the last one's end was never heard.
+        const auto call = [&](ConvRef c, const char *room, uint32_t ask) {
+            a.updateConversation(c, [&](Conversation &x) {
+                x.huddleActive       = true;
+                x.huddleRoom         = room;
+                x.huddleAsk          = ask;
+                x.huddleCaller       = ask ? a.findUser("U0MIRA") : model::kNoUser;
+                x.huddleParticipants = {a.findUser("U0MIRA")};
+            });
+            pump();
+        };
+        invite(false);
+        uint64_t last = lastNotification(nullptr);
+        call(dm, "R1", 0);
+        CHECK(lastNotification(nullptr) > last && panel.look().kind == Kind::Invite);
+        last = lastNotification(nullptr);
+        call(dm, "R1", 1);
+        CHECK(lastNotification(nullptr) == last);
+        call(dm, "R2", 2);
+        CHECK(lastNotification(nullptr) > last && w.sh->huddleRings() == 1);
+        last = lastNotification(nullptr);
+        call(dm, "R2", 0); // answered on the phone, or given up
+        CHECK(!panel.visible() && lastNotification(nullptr) == last);
+        call(dm, "R2", 3); // and again, into the same huddle
+        pump();
+        invite(false);
+        CHECK(!panel.visible());
+        // Into a channel's huddle: rings too, though its start says nothing at
+        // this level; muted, nothing does.
+        const ConvRef design = a.findConversation("C0DESIGN");
+        a.updateConversation(design, [](Conversation &x) {
+            x.notify = model::NotifyLevel::Mentions;
+        });
+        last = lastNotification(nullptr);
+        call(design, "R3", 0);
+        CHECK(lastNotification(nullptr) == last && !panel.visible());
+        call(design, "R3", 4);
+        plat::TestHooks::NotificationProbe asked;
+        REQUIRE(lastNotification(&asked) > last);
+        CHECK_STR(asked.body, "Mira Okafor is inviting you to a huddle");
+        CHECK(panel.look().kind == Kind::Invite && w.sh->huddleRings() == 1);
+        CHECK_STR(panel.look().status, "Mira Okafor is inviting you to a huddle");
+        panel.onDismiss();
+        a.updateConversation(design, [](Conversation &x) {
+            x.huddleActive = false, x.muted = true;
+        });
+        pump();
+        last = lastNotification(nullptr);
+        call(design, "R4", 5);
+        CHECK(lastNotification(nullptr) == last && !panel.visible());
         // A workspace signed out of mid-call takes the call along.
         w.fa.huddleUrl = chime.url + "/quiet";
         w.sh->header().huddle()->onClick();

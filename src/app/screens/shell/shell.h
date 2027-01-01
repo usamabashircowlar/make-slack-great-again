@@ -519,38 +519,41 @@ private:
     void  updateHuddleBanner();
     // The huddle I am in (shell_huddle.cpp).
     struct Huddles;
-    void        buildHuddles();
-    void        destroyHuddles();
-    bool        huddlesHere(const std::string &key); // …or do they open in the browser?
-    void        startHuddle(const std::string &key, const std::string &convId);
-    void        leaveHuddle();
-    void        refreshHuddle();
-    void        huddleSoon();
-    void        huddleInvite(const std::string &key, const model::Conversation &c);
-    void        huddleWorkspaceGone(const std::string &key);
-    void        showHuddleDevices(ui::RectF at);
-    void        setHuddleCamera(bool on, int number = -1);
-    void        shareScreen(bool on);
-    void        pickHuddleReaction(ui::Window &w, ui::RectF at);
-    void        showHuddleReaction(const std::string &attendee, const std::string &name);
-    void        keepHuddleDevices();
-    void        shareLive(); // it is: who may draw on it
-    void        openHuddleWindow(bool front);
-    void        closeHuddleWindow();
-    void        refreshHuddleWindow();
-    void        ringHuddle(bool on);
-    std::string workspaceIconPath() const;
-    void        refreshWorkspaceIcon();
-    void        setWaiting(bool on);
-    void        updateAttention(); // badge count, tray dot, rail dots
-    void        attentionSoon();   // a background workspace's counts changed
-    void        onChange(const model::Change &ch);
-    void        onWorkspaceChange(const std::string &key, const model::Change &ch);
+    void                 buildHuddles();
+    void                 destroyHuddles();
+    bool                 huddlesHere(const std::string &key); // …or do they open in the browser?
+    void                 startHuddle(const std::string &key, const std::string &convId);
+    void                 leaveHuddle();
+    void                 refreshHuddle();
+    void                 huddleSoon();
+    void                 huddleInvite(const std::string &key, const model::Conversation &c);
+    void                 huddleTaken(const std::string &key, const model::Conversation &c);
+    // A call rings like a phone, for half a minute.
+    static constexpr int kHuddleRingMs = 30'000;
+    void                 huddleWorkspaceGone(const std::string &key);
+    void                 showHuddleDevices(ui::RectF at);
+    void                 setHuddleCamera(bool on, int number = -1);
+    void                 shareScreen(bool on);
+    void                 pickHuddleReaction(ui::Window &w, ui::RectF at);
+    void                 showHuddleReaction(const std::string &attendee, const std::string &name);
+    void                 keepHuddleDevices();
+    void                 shareLive(); // it is: who may draw on it
+    void                 openHuddleWindow(bool front);
+    void                 closeHuddleWindow();
+    void                 refreshHuddleWindow();
+    void                 ringHuddle(bool on);
+    std::string          workspaceIconPath() const;
+    void                 refreshWorkspaceIcon();
+    void                 setWaiting(bool on);
+    void                 updateAttention(); // badge count, tray dot, rail dots
+    void                 attentionSoon();   // a background workspace's counts changed
+    void                 onChange(const model::Change &ch);
+    void                 onWorkspaceChange(const std::string &key, const model::Change &ch);
     // New messages in `st` (`key`'s, "" = the open Store unattached): the
     // ones someone else posted that the settings want announced.
     // New messages, huddles, reminders (shell_notify.cpp).
-    void        messagesArrived(model::Store &st, const std::string &key, const model::Change &ch);
-    void        maybeNotify(
+    void messagesArrived(model::Store &st, const std::string &key, const model::Change &ch);
+    void maybeNotify(
         model::Store         &st,
         const std::string    &key,
         model::ConvRef        conv,
@@ -836,7 +839,13 @@ private:
     // and Windows keep delivered notifications around across launches, so
     // a click after a restart needs this to still resolve.
     std::unordered_map<uint64_t, Notified> _notified;
-    std::unordered_set<std::string>        _notifiedHuddles; // "key\x1Fconv": announced, still live
+    // "key\x1Fconv": what was last announced of its live huddle.
+    struct HeardHuddle {
+        std::string room;
+        uint32_t    ask = 0; // Conversation::huddleAsk
+        int64_t     at  = 0; // monotonic ms
+    };
+    std::unordered_map<std::string, HeardHuddle> _heardHuddles;
     // Settings::notifyOnceUntilRead: "key\x1Fconv\x1Froot" -> the message
     // that alerted, and when. Cleared once read (the conversation's lastRead,
     // a thread's ThreadRead) or after kNotifyOnceExpirySecs; not persisted.

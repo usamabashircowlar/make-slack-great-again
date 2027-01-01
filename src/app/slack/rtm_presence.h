@@ -79,28 +79,32 @@ public:
     // Never after the destructor.
     void whenActive(int timeoutMs, prim::Fn<void(bool up)> done);
 
-    prim::Fn<void(Link)>                             onStateChanged;
+    prim::Fn<void(Link)>                                onStateChanged;
     // A presence_change for a subscribed user (or any Slack volunteers).
-    prim::Fn<void(const std::string &, bool active)> onPresence;
+    prim::Fn<void(const std::string &, bool active)>    onPresence;
     // A view_opened frame (a form a workflow or app opened) or a
     // workflow_execution_outcome_changed one (how a run stands), whole.
-    prim::Fn<void(const json::Value &frame)>         onWorkflow;
+    prim::Fn<void(const json::Value &frame)>            onWorkflow;
     // A user_change or user_status_changed frame, whole: a profile or
     // status edited anywhere (the only push a session workspace gets for it).
-    prim::Fn<void(const json::Value &frame)>         onUser;
+    prim::Fn<void(const json::Value &frame)>            onUser;
     // My preferences changed on some client (pref_change): this one's name.
-    prim::Fn<void(std::string_view name)>            onPref;
+    prim::Fn<void(std::string_view name)>               onPref;
     // An ai_assistant_status frame, whole: an app at work on a thread (what
     // its assistant.threads.setStatus looks like to a client).
-    prim::Fn<void(const json::Value &frame)>         onAppStatus;
+    prim::Fn<void(const json::Value &frame)>            onAppStatus;
     // A huddle's room as it is now: {"type":"sh_room_join"|"…_leave"|"…_update",
     // "room":{…,"channels":["D…"],"participants":["U…"]},"user"}. The only
     // word of a huddle in a chat that isn't open: it is no unread message.
-    prim::Fn<void(const json::Value &frame)> onRoom;
+    prim::Fn<void(const json::Value &frame)>            onRoom;
+    // Somebody calls me into a huddle: {"type":"huddle_invite","channel_id",
+    // "sender_user_id","call_id"}. This is what makes Slack's own clients
+    // ring. `over`: huddle_invite_cancel, which has the channel only.
+    prim::Fn<void(const json::Value &frame, bool over)> onInvite;
     // A message event arrived on this channel id: not applied here — the
     // backend polls the conversation at once instead of waiting for the
     // next tick (delivery stays with the polling).
-    prim::Fn<void(std::string_view channel)>         onMessage;
+    prim::Fn<void(std::string_view channel)>            onMessage;
 
     // ── Test seams ──────────────────────────────────────────────────────────
     struct Timing {

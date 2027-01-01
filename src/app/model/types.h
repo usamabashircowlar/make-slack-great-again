@@ -358,6 +358,11 @@ struct Conversation {
     bool                      huddleActive = false;
     std::string               huddleLink;
     std::vector<UserRef>      huddleParticipants;
+    std::string               huddleRoom; // its id: another one is another huddle
+    // Somebody is calling me into it: who, and which call (every call has a
+    // number of its own; 0 = nobody is).
+    UserRef                   huddleCaller = kNoUser;
+    uint32_t                  huddleAsk    = 0;
 
     std::vector<Message> messages;             // top-level, oldest first, unique ts
     std::vector<Thread>  threads;              // loaded threads, any order

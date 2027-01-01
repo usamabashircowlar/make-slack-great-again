@@ -312,7 +312,8 @@ void RtmPresence::onText(const std::string &text) {
         t.find("\"view_opened\"") == t.npos &&
         t.find("\"workflow_execution_outcome_changed\"") == t.npos &&
         t.find("\"ai_assistant_status\"") == t.npos && t.find("\"pref_change\"") == t.npos &&
-        t.find("\"message\"") == t.npos && t.find("\"sh_room_") == t.npos)
+        t.find("\"message\"") == t.npos && t.find("\"sh_room_") == t.npos &&
+        t.find("\"huddle_invite") == t.npos)
         return;
     json::Document doc;
     if (!doc.parse(std::string_view(text), nullptr))
@@ -358,6 +359,11 @@ void RtmPresence::onText(const std::string &text) {
     if (str::startsWith(type, "sh_room_")) { // someone joined or left a huddle, or it ended
         if (auto fn = onRoom)
             fn(doc.root());
+        return;
+    }
+    if (type == "huddle_invite" || type == "huddle_invite_cancel") {
+        if (auto fn = onInvite)
+            fn(doc.root(), type != "huddle_invite");
         return;
     }
     if (type == "message") {

@@ -1170,6 +1170,52 @@ TEST("slack realtime: a huddle in a chat that isn't open is heard of at once") {
     CHECK(pumpUntil([&] { return !live().huddleActive; }));
 }
 
+TEST("slack realtime: a call into a huddle is heard, whatever is known of the room") {
+    if (!haveServer())
+        return;
+    Env e(true, false);
+    REQUIRE(e.connect());
+    e.be->setPresenceMode(Mode::WhileRunning);
+    REQUIRE(pumpUntil([&] { return e.be->presenceLink() == Link::Active; }));
+    const std::string channel = e.store.conversation(0).id;
+    const auto        call    = [&](const char *room) { // as Slack sends it
+        sendRtm(
+            R"({"type":"huddle_invite","team_id":"T1","sender_user_id":"UMIRA","call_id":")" +
+            std::string(room) + R"(","channel_id":")" + channel + R"("})"
+        );
+    };
+    const auto room = [&](const char *type, const char *id, const char *in) {
+        sendRtm(
+            R"({"type":")" + std::string(type) + R"(","room":{"id":")" + id +
+            R"(","created_by":"UMIRA","date_end":0,"participants":[)" + in + R"(],"channels":[")" +
+            channel + R"("],"has_ended":false,"call_family":"huddle"}})"
+        );
+    };
+    const auto live = [&]() -> const model::Conversation & { return e.store.conversation(0); };
+    call("R1"); // before the word of who is in it
+    REQUIRE(pumpUntil([&] { return live().huddleAsk != 0; }));
+    CHECK(live().huddleActive);
+    CHECK(live().huddleCaller == e.store.findUser("UMIRA"));
+    REQUIRE(live().huddleParticipants.size() == 1);
+    const uint32_t first = live().huddleAsk;
+    room("sh_room_join", "R1", R"("UMIRA")");
+    pumpFor(100);
+    CHECK(live().huddleAsk == first); // the same call
+    // Another one without the first's end: a call of its own, and the late end
+    // of the first doesn't take it away.
+    call("R2");
+    REQUIRE(pumpUntil([&] { return live().huddleAsk != first; }));
+    room("sh_room_leave", "R1", "");
+    pumpFor(100);
+    CHECK(live().huddleActive && live().huddleAsk);
+    // Given up: the huddle may go on without me.
+    sendRtm(R"({"type":"huddle_invite_cancel","team_id":"T1","channel_id":")" + channel + R"("})");
+    CHECK(pumpUntil([&] { return !live().huddleAsk; }));
+    CHECK(live().huddleActive && live().huddleCaller == model::kNoUser);
+    room("sh_room_leave", "R2", "");
+    CHECK(pumpUntil([&] { return !live().huddleActive; }));
+}
+
 TEST("slack realtime: rtm.connect refusing the token makes the link unavailable") {
     if (!haveServer())
         return;

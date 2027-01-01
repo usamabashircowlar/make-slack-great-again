@@ -33,8 +33,7 @@ namespace {
 
 constexpr int kReactionMs = 6000;
 constexpr int kSpeaker = 1000, kCamera = 2000; // the devices menu: 2 + N is microphone N
-// A huddle in a DM rings like a call, for half a minute.
-constexpr int kRingMs = 3000, kRings = 10;
+constexpr int kRingMs = 3000;
 
 std::string clockText(int64_t ms) {
     const int64_t s = std::max<int64_t>(0, ms / 1000);
@@ -281,8 +280,13 @@ void Shell::refreshHuddle() {
     const model::Conversation &cv = st->conversation(c);
     look.title                    = cv.isDirect() ? st->displayName(c) : "#" + cv.name;
     if (!h.call) {
-        look.kind   = Look::Kind::Invite;
-        look.status = tr("Started a huddle");
+        look.kind = Look::Kind::Invite;
+        look.status =
+            cv.isDirect() || cv.huddleCaller == model::kNoUser
+                ? std::string(tr("Started a huddle"))
+                : i18n::arg(
+                      tr("%1 is inviting you to a huddle"), st->user(cv.huddleCaller).label()
+                  );
         for (const model::UserRef u : cv.huddleParticipants)
             look.people.push_back({std::string(st->user(u).label()), st->user(u).avatar});
         return _huddlePanel->show(std::move(look));
@@ -607,7 +611,7 @@ void Shell::ringHuddle(bool on) {
     };
     ring();
     h.ringTimer = _ctx.app.addTimer(kRingMs, true, [this, ring] {
-        if (_huddles->rings >= kRings)
+        if (_huddles->rings >= kHuddleRingMs / kRingMs)
             return ringHuddle(false);
         ring();
     });
@@ -616,7 +620,7 @@ void Shell::ringHuddle(bool on) {
 // A huddle began or ended somewhere (huddleChanged's gates passed).
 void Shell::huddleInvite(const std::string &key, const model::Conversation &c) {
     const Huddles::Where w{key, c.id};
-    if (c.huddleActive && c.isDirect() && !(_huddles->call && _huddles->at == w)) {
+    if (c.huddleActive && (c.isDirect() || c.huddleAsk) && !(_huddles->call && _huddles->at == w)) {
         _huddles->invite = w;
         if (_settings.notifySound && !_huddles->call)
             ringHuddle(true);
@@ -624,6 +628,14 @@ void Shell::huddleInvite(const std::string &key, const model::Conversation &c) {
         _huddles->invite = {};
     else
         return;
+    refreshHuddle();
+}
+
+// The call is over while the huddle goes on.
+void Shell::huddleTaken(const std::string &key, const model::Conversation &c) {
+    if (_huddles->invite != Huddles::Where{key, c.id})
+        return;
+    _huddles->invite = {};
     refreshHuddle();
 }
 

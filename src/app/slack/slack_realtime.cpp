@@ -181,16 +181,35 @@ SlackBackend::Live::Live(SlackBackend &b) : b(b), s(b.store()) {
             h.active = h.active && !room["participants"][0].str().empty();
             for (const json::Value id : room["channels"])
                 if (const ConvRef c = s.findConversation(id.str()); c != kNoConv) {
+                    const model::Conversation &x = s.conversation(c);
+                    if (!h.active && x.huddleActive && !x.huddleRoom.empty() &&
+                        x.huddleRoom != h.id)
+                        continue; // the end of an earlier one, told late
                     if (h.active)
                         for (const UserRef u : h.participants)
                             if (s.user(u).placeholder)
                                 this->b.resolveUser(u); // the notification names them
-                    this->b.setHuddle(c, h.active, h.link, h.participants);
+                    this->b.setHuddle(c, h);
                 }
+        };
+        rtm->onInvite = [this](const json::Value &frame, bool over) {
+            const ConvRef c = s.findConversation(frame["channel_id"].str());
+            if (c == kNoConv) {
+                if (!over)
+                    LOG_WARN("slack", "huddle: called from a conversation that isn't loaded");
+                return;
+            }
+            const std::string_view who = frame["sender_user_id"].str();
+            if (!over && who.empty())
+                return;
+            const UserRef u = over ? kNoUser : s.internUser(who);
+            if (u != kNoUser && s.user(u).placeholder)
+                this->b.resolveUser(u); // the notification names them
+            this->b.huddleCall(c, u, std::string(frame["call_id"].str()));
         };
         // A message event brings that conversation's poll forward; the
         // frame itself is not applied (polling delivers, as before).
-        rtm->onMessage   = [this](std::string_view channel) {
+        rtm->onMessage = [this](std::string_view channel) {
             if (const ConvRef c = s.findConversation(channel); c != kNoConv)
                 this->b.onSessionMessage(c);
         };
@@ -507,7 +526,7 @@ void SlackBackend::Live::onMessage(const json::Value &ev, bool ours) {
         const json::Value   inner = sub == "message_changed" ? ev["message"] : ev;
         mapjson::HuddleRoom h;
         if (inner["subtype"].str() == "huddle_thread" && mapjson::toHuddleRoom(inner["room"], s, h))
-            b.setHuddle(c, h.active, std::move(h.link), std::move(h.participants));
+            b.setHuddle(c, std::move(h));
     }
     if (sub == "message_changed" || sub == "message_replied") {
         // Only a message we hold changes: anything else isn't worth mapping.

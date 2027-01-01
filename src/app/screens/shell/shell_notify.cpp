@@ -8,6 +8,7 @@
 #include "app/screens/messages/message_list_model.h"
 #include "base/i18n.h"
 #include "base/str.h"
+#include "base/log.h"
 #include "base/time.h"
 #include "base/utf8.h"
 #include "screens/shell/dm_list.h"
@@ -381,40 +382,64 @@ void Shell::notifyWhenUsersResolve(
     _resolveTimers.push_back(*id);
 }
 
-// Once per huddle start (the conversation's Meta
-// with huddleActive), never for one I'm in, a channel's only on "All new
-// posts"; the banner covers the open conversation.
+// Once per huddle start and once per call into one (the conversation's Meta
+// with huddleActive), never for one I'm in. A start in a channel only on "All
+// new posts"; a call always, as it is meant for me. The banner covers the
+// open conversation.
 void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv) {
     if (conv >= st.conversationCount())
         return;
     const model::Conversation &c = st.conversation(conv);
-    if (!c.huddleActive && _notifiedHuddles.empty())
+    if (!c.huddleActive && _heardHuddles.empty())
         return; // the usual Meta: nothing to forget (and no tag to make)
     const std::string tag = str::concat({key, "\x1F", c.id});
     if (!c.huddleActive) {
-        _notifiedHuddles.erase(tag);
+        _heardHuddles.erase(tag);
         huddleInvite(key, c);
         return;
     }
-    if (_notifiedHuddles.count(tag))
+    const auto    it    = _heardHuddles.find(tag);
+    HeardHuddle  *heard = it == _heardHuddles.end() ? nullptr : &it->second;
+    const int64_t now   = base::monotonicMs();
+    const bool    in = std::find(c.huddleParticipants.begin(), c.huddleParticipants.end(), st.me) !=
+                       c.huddleParticipants.end();
+    if (heard && ((heard->ask && !c.huddleAsk) || in))
+        huddleTaken(key, c); // given up, or answered elsewhere: no more ringing
+    if (heard && heard->room.empty())
+        heard->room = c.huddleRoom;
+    const bool started =
+        !heard || (!c.huddleRoom.empty() && heard->room != c.huddleRoom); // the end was missed
+    bool called = c.huddleAsk && (!heard || heard->ask != c.huddleAsk);
+    if (heard)
+        heard->ask = c.huddleAsk;
+    // In a DM the start is the call, and both are told.
+    if (called && !started && c.isDirect() && now - heard->at < kHuddleRingMs)
+        called = false;
+    if (!started && !called)
         return;
-    model::Backend &be = backendFor(st);
+    model::Backend          &be    = backendFor(st);
+    const model::NotifyLevel level = effectiveLevel(c);
     if (!shouldNotifyHuddleStart(
             c,
-            effectiveLevel(c),
+            called && level != model::NotifyLevel::Nothing ? model::NotifyLevel::All : level,
             _settings.notifications,
             _settings.notifyHuddles,
             st.workspaceMuted,
             be.capabilities().huddles,
             st.me
-        ))
+        )) {
+        if (called && !in)
+            LOG_WARN("huddle", "a call wasn't announced: muted, or turned off in Settings");
         return;
-    _notifiedHuddles.insert(tag);
+    }
+    _heardHuddles[tag] = {c.huddleRoom, c.huddleAsk, now};
     huddleInvite(key, c);
     if (&st == &_ctx.store() && _signedIn && reading() && conv == _current)
         return; // the banner says it
     const auto          &ps      = c.huddleParticipants;
-    const model::UserRef starter = ps.empty() ? kNoUser : ps.front();
+    const model::UserRef starter = called && c.huddleCaller != kNoUser ? c.huddleCaller
+                                   : ps.empty()                        ? kNoUser
+                                                                       : ps.front();
     const std::string    name    = personName(st, starter);
     plat::Notification   n;
     std::string          pic;
@@ -424,14 +449,16 @@ void Shell::huddleChanged(model::Store &st, const std::string &key, ConvRef conv
         pic     = st.user(starter).avatar;
     } else {
         n.title = "#" + c.name;
-        n.body  = i18n::arg(tr("%1 started a huddle"), name);
-        pic     = workspaceIconFor(st);
+        n.body  = i18n::arg(
+            called ? tr("%1 is inviting you to a huddle") : tr("%1 started a huddle"), name
+        );
+        pic = workspaceIconFor(st);
     }
     n.title          = teamTitle(st, key, std::move(n.title));
     n.actions        = {{"join", tr("Join")}};
     std::string join = c.huddleLink.empty() ? huddleJoinUrl(st, conv) : c.huddleLink;
     Notified    to{key, c.id, 0, 0, std::move(join)};
-    to.ringing = c.isDirect() && !huddleCall();
+    to.ringing = (c.isDirect() || called) && !huddleCall();
     postNotification(std::move(n), {std::move(pic)}, std::move(to));
 }
 

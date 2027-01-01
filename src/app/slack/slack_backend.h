@@ -38,6 +38,10 @@ namespace plat {
 class App;
 }
 
+namespace slack::mapjson {
+struct HuddleRoom;
+}
+
 namespace slack {
 
 class SocketMode;
@@ -421,19 +425,19 @@ private:
     std::vector<Command> serverCommands() const;
     uint64_t             commandsRev() const; // moves with serverCommands()
     // A conversation's live huddle changed (Conversation::huddle*).
-    void                 setHuddle(
-        model::ConvRef c, bool active, std::string link, std::vector<model::UserRef> participants
-    );
+    void                 setHuddle(model::ConvRef c, mapjson::HuddleRoom h);
+    // Somebody calls me into the conversation's huddle; kNoUser: no longer.
+    void                 huddleCall(model::ConvRef c, model::UserRef caller, std::string room);
     // My read cursor in a followed thread moved (the Threads entry).
-    void        threadRead(model::ConvRef c, model::Ts root, model::Ts upTo);
+    void                 threadRead(model::ConvRef c, model::Ts root, model::Ts upTo);
     // ...or moved back ("Mark unread" on a reply): unread past `to` again.
-    void        threadUnread(model::ConvRef c, model::Ts root, model::Ts to);
+    void                 threadUnread(model::ConvRef c, model::Ts root, model::Ts to);
     // A follow change of mine (setThreadFollowed): the read half's state at
     // once, held against the feed until followSettled (Slack answered).
-    void        setFollowLocal(model::ConvRef c, model::Ts root, bool on);
-    void        followSettled(model::ConvRef c, model::Ts root);
+    void                 setFollowLocal(model::ConvRef c, model::Ts root, bool on);
+    void                 followSettled(model::ConvRef c, model::Ts root);
     // subscriptions.thread.add / remove's form.
-    std::string threadSubForm(model::ConvRef c, model::Ts root) const;
+    std::string          threadSubForm(model::ConvRef c, model::Ts root) const;
     // subscriptions.thread.mark's form (read = false: "Mark unread").
     std::string threadMarkForm(model::ConvRef c, model::Ts root, model::Ts ts, bool read) const;
     // The DM read-cursor sweeps (the DM activity sweep, resyncUnreads;
@@ -500,7 +504,8 @@ private:
     // limit). Its destructor cancels them: nothing to track.
     std::unique_ptr<net::Client>       _transfers;
     net::Client                       &transfers();
-    std::vector<std::shared_ptr<Done>> _downloads; // downloadFile's, until answered
+    std::vector<std::shared_ptr<Done>> _downloads;          // downloadFile's, until answered
+    uint32_t                           _huddleAsks     = 0; // calls so far (huddleCall)
     bool                               _authLost       = false;
     int64_t                            _nowSecsForTest = 0;
     // The viewer's muted conversations, from users.prefs.get /

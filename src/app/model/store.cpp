@@ -400,6 +400,9 @@ auto metaOf(const Conversation &c) {
         c.huddleActive,
         c.huddleLink,
         c.huddleParticipants,
+        c.huddleRoom,
+        c.huddleCaller,
+        c.huddleAsk,
         c.hasMoreBefore
     );
 }

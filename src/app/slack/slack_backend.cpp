@@ -1516,6 +1516,9 @@ void SlackBackend::Read::carryLocal(
         fresh.huddleActive       = true;
         fresh.huddleLink         = old.huddleLink;
         fresh.huddleParticipants = old.huddleParticipants;
+        fresh.huddleRoom         = old.huddleRoom;
+        fresh.huddleCaller       = old.huddleCaller;
+        fresh.huddleAsk          = old.huddleAsk;
     }
 }
 
@@ -2451,21 +2454,42 @@ void SlackBackend::Read::applyHuddleRoom(ConvRef c, const json::Value &messages)
     mapjson::HuddleRoom h;
     if (c >= s.conversationCount() || !mapjson::newestHuddleRoom(messages, s, h))
         return;
-    b.setHuddle(c, h.active, std::move(h.link), std::move(h.participants));
+    b.setHuddle(c, std::move(h));
 }
 
-void SlackBackend::setHuddle(
-    ConvRef c, bool active, std::string link, std::vector<UserRef> participants
-) {
+void SlackBackend::setHuddle(ConvRef c, mapjson::HuddleRoom h) {
     if (c >= _store.conversationCount())
         return;
     const model::Conversation &x = _store.conversation(c);
-    if (x.huddleActive == active && x.huddleLink == link && x.huddleParticipants == participants)
+    if (x.huddleActive == h.active && x.huddleLink == h.link && x.huddleRoom == h.id &&
+        x.huddleParticipants == h.participants && (h.active || !x.huddleAsk))
         return;
     _store.updateConversation(c, [&](model::Conversation &y) {
-        y.huddleActive       = active;
-        y.huddleLink         = std::move(link);
-        y.huddleParticipants = std::move(participants);
+        y.huddleActive       = h.active;
+        y.huddleLink         = std::move(h.link);
+        y.huddleRoom         = std::move(h.id);
+        y.huddleParticipants = std::move(h.participants);
+        if (!h.active) {
+            y.huddleCaller = kNoUser;
+            y.huddleAsk    = 0;
+        }
+    });
+}
+
+void SlackBackend::huddleCall(ConvRef c, UserRef caller, std::string room) {
+    if (c >= _store.conversationCount())
+        return;
+    if (caller == kNoUser && !_store.conversation(c).huddleAsk)
+        return;
+    _store.updateConversation(c, [&](model::Conversation &y) {
+        y.huddleCaller = caller;
+        y.huddleAsk    = caller == kNoUser ? 0 : ++_huddleAsks;
+        if (caller == kNoUser || (y.huddleActive && y.huddleRoom == room))
+            return;
+        // The call can be here before the word of who is in the room.
+        y.huddleActive       = true;
+        y.huddleRoom         = std::move(room);
+        y.huddleParticipants = {caller};
     });
 }
 

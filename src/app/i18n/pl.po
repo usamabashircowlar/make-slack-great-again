@@ -4565,6 +4565,10 @@ msgstr ""
 msgid "Started a huddle"
 msgstr "Rozpoczął huddle"
 
+#: src/app/screens/shell/shell_huddle.cpp src/app/screens/shell/shell_notify.cpp
+msgid "%1 is inviting you to a huddle"
+msgstr ""
+
 #: src/app/screens/shell/shell_huddle.cpp
 msgid "Reconnecting…"
 msgstr ""
