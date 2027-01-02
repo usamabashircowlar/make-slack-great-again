@@ -4285,6 +4285,33 @@ struct PagedFeed : fake::FakeBackend {
     }
 };
 
+// `total` followed threads, 10 a page; the `unread` ones have a new reply.
+struct PagedThreads : fake::FakeBackend {
+    using FakeBackend::FakeBackend;
+    int              total = 60, asked = 0;
+    std::vector<int> unread;
+    void             loadThreadsView(std::string cursor, ThreadsViewDone done) override {
+        ++asked;
+        app().platform().post([cursor, done, total = total, unread = unread] {
+            const int   from = std::atoi(cursor.c_str());
+            ThreadsView page;
+            for (int i = from; i < from + 10; ++i) {
+                FollowedThread t;
+                t.conv      = 0;
+                t.root.ts   = Ts(1700000000 - i) * 1000000;
+                t.root.text = "root";
+                if (std::find(unread.begin(), unread.end(), i) != unread.end())
+                    t.root.latestReply = t.root.ts + 1;
+                t.lastRead = t.root.ts;
+                page.threads.push_back(std::move(t));
+            }
+            page.hasMore    = from + 10 < total;
+            page.nextCursor = std::to_string(from + 10);
+            done(true, std::move(page));
+        });
+    }
+};
+
 } // namespace
 
 TEST("activity page: the next page loads by itself as the end comes near") {
@@ -4336,27 +4363,6 @@ TEST("activity page: the next page loads by itself as the end comes near") {
 }
 
 TEST("threads page: the next page loads by itself as the end comes near") {
-    struct PagedThreads : fake::FakeBackend {
-        using FakeBackend::FakeBackend;
-        int  asked = 0;
-        void loadThreadsView(std::string cursor, ThreadsViewDone done) override {
-            ++asked;
-            app().platform().post([cursor, done] {
-                const int   from = std::atoi(cursor.c_str());
-                ThreadsView page;
-                for (int i = from; i < from + 10; ++i) {
-                    FollowedThread t;
-                    t.conv      = 0;
-                    t.root.ts   = Ts(1700000000 - i) * 1000000;
-                    t.root.text = "root";
-                    page.threads.push_back(std::move(t));
-                }
-                page.hasMore    = from + 10 < 60;
-                page.nextCursor = std::to_string(from + 10);
-                done(true, std::move(page));
-            });
-        }
-    };
     Harness          h;
     PagedThreads     feed{h.store, app().platform()};
     screens::Context ctx{app(), h.store, feed, h.ctx.images, {}, {}, {}, {}, {}};
@@ -4380,6 +4386,48 @@ TEST("threads page: the next page loads by itself as the end comes near") {
     const int asked = feed.asked;
     pump(120);
     CHECK(feed.asked == asked);
+}
+
+TEST("threads page: Unread only reads on past pages without any, and keeps a card read since") {
+    Harness      h;
+    PagedThreads feed{h.store, app().platform()};
+    feed.total  = 200;
+    feed.unread = {0, 25};
+    screens::Context ctx{app(), h.store, feed, h.ctx.images, {}, {}, {}, {}, {}};
+    plat::WindowDesc d;
+    d.size = {700, 700};
+    ui::Window win(d);
+    auto *page = win.root().add<shell::ThreadsPage>(ctx, h.sh->avatars(), h.sh->drafts(), nullptr);
+    page->style().height(700);
+    page->setUnreadOnly(true);
+    page->open();
+    pump(120);
+    // The second page has none: the third still comes, then a few more.
+    CHECK(page->shownCount() == 2);
+    CHECK(feed.asked == 6);
+
+    // Read (a press in it, a reply begun): the next page leaves it there.
+    page->card(0).markRead();
+    page->showMore();
+    // The filter works at once, also with that page on its way.
+    page->setUnreadOnly(false);
+    CHECK(page->shownCount() == 60);
+    page->setUnreadOnly(true);
+    CHECK(page->shownCount() == 1);
+    pump(120);
+    CHECK(page->cardCount() > 60);
+    page->card(25).markRead();
+    const size_t cards = page->cardCount();
+    page->showMore();
+    pump(120);
+    CHECK(page->cardCount() > cards);
+    CHECK(page->card(25).visible());
+
+    // Shown again with a page on its way: the list starts over.
+    page->showMore();
+    page->open();
+    pump(2);
+    CHECK(page->cardCount() == 10);
 }
 
 TEST(

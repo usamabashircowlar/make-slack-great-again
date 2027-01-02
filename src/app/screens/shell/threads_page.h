@@ -55,7 +55,7 @@ public:
     Card       &card(size_t i) const { return *_cards[i]; }
     void        showMore(); // the next page ("Show more threads", or scrolling near the end)
     // The bar: "Unread only" (shown again, the filter keeps; a card read
-    // while it is on stays until the next load or toggle) and "Mark all as
+    // while it is on stays until the next reload or toggle) and "Mark all as
     // read" (live while anything is unread: the Threads entry's count or a
     // card's "New").
     void        setUnreadOnly(bool on);
@@ -74,14 +74,15 @@ private:
     // Keeps the cards live: replies arriving while the page is up, our own
     // sends and their confirmations.
     void onChange(const model::Change &ch) override;
-    // With nothing unread to show, applyFilter() says when to go on.
+    // With nothing unread to show, fillFiltered() says when to go on.
     bool canLoadNext() const override {
         return !_loading && !_nextCursor.empty() && (!_unreadOnly || shownCount());
     }
     void loadNext() override { showMore(); }
-    // Hides the cards the filter drops, then the status line; with nothing
-    // shown and more pages, the next one comes (a few at most).
-    void applyFilter();
+    bool passesFilter(const Card &c) const;
+    // The status line for what the filter leaves; with nothing shown and
+    // more pages, the next one comes (a few at most).
+    void fillFiltered();
     void refreshMarkAll();
 
     DraftStash                &_drafts;

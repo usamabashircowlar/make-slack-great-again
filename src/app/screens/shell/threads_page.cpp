@@ -383,8 +383,13 @@ void ThreadsPage::setUnreadOnly(bool on) {
     _unreadOnly = on;
     _unreadBox->setChecked(on);
     _autoPages = 0;
-    if (!_loading)
-        applyFilter();
+    for (Card *c : _cards)
+        c->setVisible(passesFilter(*c));
+    fillFiltered();
+}
+
+bool ThreadsPage::passesFilter(const Card &c) const {
+    return !_unreadOnly || c.unread();
 }
 
 size_t ThreadsPage::shownCount() const {
@@ -394,13 +399,13 @@ size_t ThreadsPage::shownCount() const {
     return n;
 }
 
-void ThreadsPage::applyFilter() {
-    for (Card *c : _cards)
-        c->setVisible(!_unreadOnly || c->unread());
+void ThreadsPage::fillFiltered() {
     if (shownCount()) {
         setStatus({});
         return;
     }
+    if (_loading)
+        return; // the page on its way says what is next
     // Nothing unread among the cards so far: the next pages may have some.
     constexpr int kMaxAutoPages = 3;
     if (_unreadOnly && !_nextCursor.empty() && _autoPages < kMaxAutoPages) {
@@ -445,6 +450,7 @@ void ThreadsPage::markAllRead() {
 }
 
 void ThreadsPage::open() {
+    _loading = false; // a reload outranks the page in flight
     loadPage({});
 }
 
@@ -503,15 +509,21 @@ void ThreadsPage::loadPage(std::string cursor) {
                 _list->clearChildren();
                 _cards.clear();
             }
+            // Only the new cards are filtered: one read meanwhile, maybe with a
+            // reply being written in it, stays where it is.
+            const size_t shown = shownCount();
             for (FollowedThread &t : page.threads) {
                 if (t.conv >= _ctx.store().conversationCount())
                     continue;
                 _cards.push_back(_list->add<Card>(*this, std::move(t)));
+                _cards.back()->setVisible(passesFilter(*_cards.back()));
             }
             _nextCursor = page.hasMore ? page.nextCursor : std::string();
             _more->setVisible(page.hasMore);
             refreshMarkAll();
-            applyFilter();
+            fillFiltered();
+            if (shownCount() == shown)
+                loadNextSoon(); // nothing new to show, so no layout asks
         }
     );
 }
